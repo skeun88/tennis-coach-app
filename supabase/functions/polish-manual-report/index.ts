@@ -152,16 +152,15 @@ serve(async (req) => {
     ? `\n[이전 레슨 목표 달성도 평가]\n이전 목표: ${prevGoals.join(', ')}\nlessen_comparison 배열에 각 목표의 이번 레슨 달성 여부를 평가해주세요.`
     : '\n이전 레슨 기록이 없으므로 lesson_comparison은 빈 배열([])로 작성하세요.'
 
-  const planPrompt = [
+  // 단일 호출로 plan + report 동시 생성
+  const combinedPrompt = [
     '당신은 USTA/ITF 자격증을 보유한 전문 테니스 코치 어시스턴트입니다.',
-    '코치가 타이핑한 레슨 메모를 분석하여 체계적인 AI 레슨 기록을 생성합니다.',
     '',
-    '[분석 원칙]',
-    '1. 코치가 입력한 메모를 기반으로 분석할 것',
+    '[핵심 규칙]',
+    '1. 코치 메모에 등장하는 단어·키워드를 그대로 사용할 것 (임의로 바꾸지 말 것)',
     '2. 메모에 없는 내용은 추가하거나 추론하지 말 것',
-    '3. 정보가 부족한 항목은 메모에 있는 내용만으로 작성하고, 실제 없는 경우 최소한의 내용으로 작성',
-    '4. improvement_points와 next_goals는 반드시 2개씩 작성 (정보 부족 시 메모 내용에서 추출)',
-    '5. drill_suggestions는 반드시 2개 작성 (오늘 레슨 내용과 관련된 연습)',
+    '3. improvement_points·next_goals는 반드시 2개씩, drill_suggestions는 반드시 2개',
+    '4. create_lesson_plan 먼저, 그 다음 create_member_report 순서로 두 tool 모두 호출할 것',
     '',
     '[회원 정보]',
     `이름: ${memberName} / 레벨: ${memberLevel ?? '미설정'} / 날짜: ${lessonDate ?? '오늘'}`,
@@ -170,10 +169,11 @@ serve(async (req) => {
     '[코치 타이핑 메모]',
     memoText,
     prevGoalsSection,
+    '',
+    `create_member_report는 위 분석 결과를 ${memberName}님에게 직접 전달하는 친근한 말투로 작성하세요.`,
   ].join('\n')
 
-  // 1차: 코치 분석 생성 (lesson_plans 스키마)
-  const planRes = await fetch('https://api.anthropic.com/v1/messages', {
+  const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -182,86 +182,35 @@ serve(async (req) => {
     },
     body: JSON.stringify({
       model: CLAUDE_HAIKU,
-      max_tokens: 2000,
-      tools: [PLAN_TOOL],
-      tool_choice: { type: 'tool', name: 'create_lesson_plan' },
-      messages: [{ role: 'user', content: planPrompt }],
+      max_tokens: 2500,
+      tools: [PLAN_TOOL, REPORT_TOOL],
+      tool_choice: { type: 'any' },
+      messages: [{ role: 'user', content: combinedPrompt }],
     }),
   })
 
-  if (!planRes.ok) {
-    const errBody = await planRes.text()
-    console.error('Anthropic API 오류 (plan):', planRes.status, errBody)
+  if (!apiRes.ok) {
+    const errBody = await apiRes.text()
+    console.error('Anthropic API 오류:', apiRes.status, errBody)
     return new Response(JSON.stringify({ error: 'AI API 오류', detail: errBody }), {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     })
   }
 
-  const planData = await planRes.json()
-  const planToolUse = planData.content?.find((c: any) => c.type === 'tool_use')
+  const apiData = await apiRes.json()
+  const toolUses = apiData.content?.filter((c: any) => c.type === 'tool_use') ?? []
+
+  const planToolUse = toolUses.find((c: any) => c.name === 'create_lesson_plan')
+  const reportToolUse = toolUses.find((c: any) => c.name === 'create_member_report')
 
   if (!planToolUse?.input) {
-    console.error('plan tool_use 응답 없음:', JSON.stringify(planData))
-    return new Response(JSON.stringify({ error: 'AI 응답 없음', detail: planData.error?.message ?? '' }), {
+    console.error('plan tool_use 응답 없음:', JSON.stringify(apiData))
+    return new Response(JSON.stringify({ error: 'AI 응답 없음', detail: apiData.error?.message ?? '' }), {
       status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     })
   }
 
   const planResult = planToolUse.input
-
-  // 2차: 회원용 리포트 생성
-  const reportPrompt = [
-    `당신은 테니스 회원에게 오늘 레슨 결과를 친절하게 전달하는 KERRI AI입니다.`,
-    `전문 용어는 쉽게 풀어쓰고, 회원이 집에서 혼자 연습할 수 있도록 구체적이고 실용적인 안내를 제공합니다.`,
-    '',
-    '[회원 정보]',
-    `이름: ${memberName} / 레벨: ${memberLevel ?? '미설정'}`,
-    '',
-    '[코치 분석 결과]',
-    `요약: ${planResult.summary || ''}`,
-    `세션 목표: ${planResult.session_goals || ''}`,
-    `주의 포인트: ${(planResult.improvement_points || []).join(' / ')}`,
-    `다음 목표: ${(planResult.next_goals || []).join(' / ')}`,
-    `추천 드릴: ${JSON.stringify(planResult.drill_suggestions || [])}`,
-    '',
-    '위 코치 분석을 회원이 이해하기 쉽게 변환해주세요.',
-    `칭찬과 격려를 섞어 ${memberName}님에게 직접 전달하는 따뜻한 말투로 작성하세요.`,
-  ].join('\n')
-
-  const reportRes = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': ANTHROPIC_KEY,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: CLAUDE_HAIKU,
-      max_tokens: 1500,
-      tools: [REPORT_TOOL],
-      tool_choice: { type: 'tool', name: 'create_member_report' },
-      messages: [{ role: 'user', content: reportPrompt }],
-    }),
-  })
-
-  if (!reportRes.ok) {
-    const errBody = await reportRes.text()
-    console.error('Anthropic API 오류 (report):', reportRes.status, errBody)
-    // 회원 리포트 생성 실패해도 코치 분석은 반환
-    return new Response(JSON.stringify({
-      success: true,
-      plan: planResult,
-      report: {
-        summary: planResult.summary || '',
-        achievements: [],
-        improvement_points: planResult.improvement_points || [],
-        practice_plan: [],
-      },
-    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-  }
-
-  const reportData = await reportRes.json()
-  const reportToolUse = reportData.content?.find((c: any) => c.type === 'tool_use')
   const reportResult = reportToolUse?.input ?? {
     summary: planResult.summary || '',
     achievements: [],
