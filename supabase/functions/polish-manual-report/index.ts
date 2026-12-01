@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { CLAUDE_HAIKU } from '../_shared/models.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -180,7 +181,7 @@ serve(async (req) => {
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: 'claude-haiku-4-5-20251001',
+      model: CLAUDE_HAIKU,
       max_tokens: 2000,
       tools: [PLAN_TOOL],
       tool_choice: { type: 'tool', name: 'create_lesson_plan' },
@@ -235,7 +236,7 @@ serve(async (req) => {
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: 'claude-haiku-4-5-20251001',
+      model: CLAUDE_HAIKU,
       max_tokens: 1500,
       tools: [REPORT_TOOL],
       tool_choice: { type: 'tool', name: 'create_member_report' },

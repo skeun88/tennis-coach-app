@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { CLAUDE_HAIKU, EMBEDDING_MODEL } from '../_shared/models.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -131,7 +132,7 @@ async function searchKnowledge(
     const embedRes = await fetch('https://api.openai.com/v1/embeddings', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'text-embedding-3-small', input: query.slice(0, 2000) }),
+      body: JSON.stringify({ model: EMBEDDING_MODEL, input: query.slice(0, 2000) }),
     })
     const embedData = await embedRes.json()
     const embedding = embedData.data?.[0]?.embedding
@@ -206,7 +207,7 @@ ${ragContext}`
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: CLAUDE_HAIKU,
         max_tokens: 768,
         system: systemPrompt,
         messages,

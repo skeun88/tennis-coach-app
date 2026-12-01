@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { CLAUDE_SONNET, CLAUDE_HAIKU, GPT_4O_MINI, EMBEDDING_MODEL, WHISPER_STANDARD, WHISPER_ENHANCED } from '../_shared/models.ts'
 
 // ── STT 교정 사전 ──
 // Whisper가 실제 transcript에서 오인식한 것으로 확인된 사례만 추가할 것 (자동 추가 금지)
@@ -396,12 +397,12 @@ serve(async (req) => {
     let sttAuthHeader: string
     if (enhancedMode) {
       const GROQ_API_KEY = Deno.env.get('GROQ_API_KEY') ?? ''
-      whisperForm.append('model', 'whisper-large-v3-turbo')
+      whisperForm.append('model', WHISPER_ENHANCED)
       sttEndpoint = 'https://api.groq.com/openai/v1/audio/transcriptions'
       sttAuthHeader = `Bearer ${GROQ_API_KEY}`
       console.log('[STT] enhanced mode: groq/whisper-large-v3-turbo')
     } else {
-      whisperForm.append('model', 'whisper-1')
+      whisperForm.append('model', WHISPER_STANDARD)
       sttEndpoint = 'https://api.openai.com/v1/audio/transcriptions'
       sttAuthHeader = `Bearer ${OPENAI_API_KEY}`
       console.log('[STT] standard mode: openai/whisper-1')
@@ -489,7 +490,7 @@ ${transcript}`
         method: 'POST',
         headers: { 'Authorization': `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'gpt-4o-mini',
+          model: GPT_4O_MINI,
           max_tokens: 1000,
           response_format: { type: 'json_object' },
           messages: [{ role: 'user', content: TRANSCRIPT_SUMMARY_PROMPT }],
@@ -559,7 +560,7 @@ ${transcript}`
     const embedRes = await fetch('https://api.openai.com/v1/embeddings', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'text-embedding-3-small', input: ragQuery.slice(0, 2000) }),
+      body: JSON.stringify({ model: EMBEDDING_MODEL, input: ragQuery.slice(0, 2000) }),
     })
     const embedData = await embedRes.json()
 
@@ -669,7 +670,7 @@ ${knowledgeContext || '(없음)'}
 - JSON만 출력하고 다른 텍스트는 포함하지 마세요.${prevGoalsSection}`
 
     const claudeRes = await fetchClaude({
-      model: 'claude-sonnet-4-6',
+      model: CLAUDE_SONNET,
       max_tokens: 4096,
       system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
       messages: [{ role: 'user', content: userPrompt }],
@@ -964,7 +965,7 @@ practice_plan은 정확히 2개 작성. JSON 외 텍스트 절대 포함 금지.
 
   // haiku: 이미 분석된 코치 결과를 회원 언어로 단순 변환하는 작업 — sonnet 불필요
   const res = await fetchClaude({
-    model: 'claude-haiku-4-5-20251001',
+    model: CLAUDE_HAIKU,
     max_tokens: 2000,
     system: [{ type: 'text', text: MEMBER_SYSTEM_PROMPT }],
     messages: [{ role: 'user', content: userPrompt }],

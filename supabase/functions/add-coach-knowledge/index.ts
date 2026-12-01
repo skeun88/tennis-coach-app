@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { EMBEDDING_MODEL, WHISPER_STANDARD } from '../_shared/models.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -34,7 +35,7 @@ async function createEmbedding(text: string, apiKey: string): Promise<number[]> 
   const res = await fetch('https://api.openai.com/v1/embeddings', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'text-embedding-3-small', input: text.slice(0, 8000) }),
+    body: JSON.stringify({ model: EMBEDDING_MODEL, input: text.slice(0, 8000) }),
   })
   const data = await res.json()
   if (!data.data?.[0]?.embedding) throw new Error(`임베딩 생성 실패: ${JSON.stringify(data)}`)
@@ -141,7 +142,7 @@ serve(async (req) => {
         // Whisper STT
         const whisperForm = new FormData()
         whisperForm.append('file', audioFile, 'audio.m4a')
-        whisperForm.append('model', 'whisper-1')
+        whisperForm.append('model', WHISPER_STANDARD)
         whisperForm.append('language', 'ko')
         const whisperRes = await fetch('https://api.openai.com/v1/audio/transcriptions', {
           method: 'POST',
