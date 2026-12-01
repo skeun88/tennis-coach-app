@@ -669,7 +669,7 @@ ${knowledgeContext || '(없음)'}
 - JSON만 출력하고 다른 텍스트는 포함하지 마세요.${prevGoalsSection}`
 
     const claudeRes = await fetchClaude({
-      model: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-4-6',
       max_tokens: 4096,
       system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
       messages: [{ role: 'user', content: userPrompt }],
@@ -964,7 +964,7 @@ practice_plan은 정확히 2개 작성. JSON 외 텍스트 절대 포함 금지.
 
   // haiku: 이미 분석된 코치 결과를 회원 언어로 단순 변환하는 작업 — sonnet 불필요
   const res = await fetchClaude({
-    model: 'claude-haiku-4-5',
+    model: 'claude-haiku-4-5-20251001',
     max_tokens: 2000,
     system: [{ type: 'text', text: MEMBER_SYSTEM_PROMPT }],
     messages: [{ role: 'user', content: userPrompt }],
