@@ -105,6 +105,17 @@ export default function RootLayout() {
 
   useEffect(() => {
     const handleDeepLinkUrl = async (url: string) => {
+      // PKCE flow: code in query string (Google OAuth on Android)
+      try {
+        const parsed = new URL(url);
+        const code = parsed.searchParams.get('code');
+        if (code) {
+          await supabase.auth.exchangeCodeForSession(url);
+          return;
+        }
+      } catch {}
+
+      // Implicit flow: tokens in hash fragment
       const fragment = url.split('#')[1] ?? '';
       const params = Object.fromEntries(new URLSearchParams(fragment));
       if (params.access_token && params.refresh_token) {

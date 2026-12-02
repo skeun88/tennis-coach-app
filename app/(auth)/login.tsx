@@ -153,11 +153,29 @@ export default function LoginScreen() {
 
       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
       if (result.type === 'success' && result.url) {
-        const params = new URLSearchParams(new URL(result.url).hash.replace('#', ''));
+        const url = new URL(result.url);
+
+        // PKCE flow: code in query string (Android Chrome CTabs returns this)
+        const code = url.searchParams.get('code');
+        if (code) {
+          const { error: err } = await supabase.auth.exchangeCodeForSession(result.url);
+          if (err) throw err;
+          return;
+        }
+
+        // Implicit flow: tokens in hash fragment (iOS ASWebAuthenticationSession)
+        const params = new URLSearchParams(url.hash.replace('#', ''));
         const at = params.get('access_token');
         const rt = params.get('refresh_token');
-        if (at && rt) await supabase.auth.setSession({ access_token: at, refresh_token: rt });
+        if (at && rt) {
+          await supabase.auth.setSession({ access_token: at, refresh_token: rt });
+          return;
+        }
+
+        // Android: hash fragment may be stripped by Chrome; tokens delivered via
+        // Linking listener in _layout.tsx — session arrives via onAuthStateChange
       }
+      // result.type === 'cancel' = user dismissed browser, no error needed
     } catch (e: any) {
       if (e.message !== 'User cancelled') Alert.alert('로그인 오류', e.message);
     } finally {
@@ -243,7 +261,11 @@ export default function LoginScreen() {
       }
     } catch (e: any) {
       const msg = e.message ?? '';
-      if (!msg.includes('cancel') && !msg.includes('Cancel') && msg !== 'User cancelled') {
+      // Only suppress explicit user-initiated cancellation
+      const userCancelled = msg === 'User cancelled'
+        || msg === 'user cancelled'
+        || msg === 'The user cancelled the sign-in flow.';
+      if (!userCancelled) {
         Alert.alert('카카오 로그인 오류', msg);
       }
     } finally {
