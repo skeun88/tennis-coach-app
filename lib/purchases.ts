@@ -10,12 +10,25 @@ export const PLAN_PRODUCT_IDS: Record<string, { monthly: string; annual: string 
   pro: { monthly: 'kerri_pro_monthly', annual: 'kerri_pro_yearly' },
 };
 
-// Apple IAP 상품 ID → KRW 결제 금액 매핑 (구독 갱신 로그용)
+// Google Play 구독은 subscriptionId:basePlanId 형식으로 identifier가 반환됨
+// iOS canonical ID → Android product.identifier 매핑
+const ANDROID_PRODUCT_IDS: Record<string, string> = {
+  kerri_basic_monthly: 'kerri_basic:basic-monthly',
+  kerri_basic_yearly:  'kerri_basic:basic-annual',
+  kerri_pro_monthly:   'kerri_pro:pro-monthly',
+  kerri_pro_yearly:    'kerri_pro:pro-annual',
+};
+
+// 상품 ID → KRW 결제 금액 매핑 (구독 갱신 로그용, iOS + Android 둘 다 커버)
 const PRODUCT_AMOUNT_MAP: Record<string, number> = {
   kerri_basic_monthly: 9900,
   kerri_basic_yearly: 109000,
   kerri_pro_monthly: 19000,
   kerri_pro_yearly: 209000,
+  'kerri_basic:basic-monthly': 9900,
+  'kerri_basic:basic-annual': 109000,
+  'kerri_pro:pro-monthly': 19000,
+  'kerri_pro:pro-annual': 209000,
 };
 
 export const ENTITLEMENT_IDS = {
@@ -53,7 +66,10 @@ export async function findPackageById(productId: string): Promise<PurchasesPacka
   const offerings = await Purchases.getOfferings();
   const offering = offerings.current;
   if (!offering) return null;
-  return offering.availablePackages.find(p => p.product.identifier === productId) ?? null;
+  const targetId = Platform.OS === 'android'
+    ? (ANDROID_PRODUCT_IDS[productId] ?? productId)
+    : productId;
+  return offering.availablePackages.find(p => p.product.identifier === targetId) ?? null;
 }
 
 export async function purchaseProductById(productId: string) {
