@@ -90,6 +90,7 @@ export default function HomeScreen() {
   const [coachEmail, setCoachEmail] = useState('');
   const [userId, setUserId] = useState<string | null>(null);
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
+  const [profileIsPublic, setProfileIsPublic] = useState<boolean>(false);
   const [autoGenSuggestion, setAutoGenSuggestion] = useState<{memberId: string; name: string; time: string}[]>([]);
 
   // 결석 모달
@@ -311,8 +312,11 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!userId) return;
-    supabase.from('coach_profiles').select('public_slug').eq('coach_id', userId).maybeSingle()
-      .then(({ data }) => setPublicSlug(data?.public_slug ?? null));
+    supabase.from('coach_profiles').select('public_slug, is_public').eq('coach_id', userId).maybeSingle()
+      .then(({ data }) => {
+        setPublicSlug(data?.public_slug ?? null);
+        setProfileIsPublic(data?.is_public ?? false);
+      });
   }, [userId]);
 
   // 스켈레톤 → 실제 콘텐츠 fade-in
@@ -986,6 +990,7 @@ export default function HomeScreen() {
             coachId={userId}
             coachName={coachEmail.split('@')[0]}
             publicSlug={publicSlug}
+            isPublic={profileIsPublic}
           />
         ) : null}
 

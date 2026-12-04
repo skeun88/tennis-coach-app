@@ -17,7 +17,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.kerri.tenniscoach",
-      "buildNumber": "29",
+      "buildNumber": "30",
       "icon": "./assets/icon.png",
       "infoPlist": {
         "CFBundleDisplayName": "Kerri",
@@ -48,7 +48,7 @@
         "android.permission.FOREGROUND_SERVICE_MICROPHONE",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "versionCode": 25
+      "versionCode": 31
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -89,7 +89,7 @@
           "icon": "./assets/images/notification-icon.png",
           "color": "#1B4332",
           "sounds": [],
-          "mode": "development"
+          "mode": "production"
         }
       ],
       "expo-font",

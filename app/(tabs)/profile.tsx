@@ -125,6 +125,7 @@ export default function ProfileScreen() {
   const [profile, setProfile] = useState<ProfileInfo>(EMPTY_PROFILE);
   const [career, setCareer] = useState<CareerInfo>(EMPTY_CAREER);
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
+  const [profileIsPublic, setProfileIsPublic] = useState<boolean>(false);
 
   // 통합 편집 모달 state
   const [editModal, setEditModal] = useState(false);
@@ -247,6 +248,7 @@ export default function ProfileScreen() {
     }
     setJourneyPublic(p?.show_coaching_journey ?? false);
     setPublicSlug(p?.public_slug ?? null);
+    setProfileIsPublic(p?.is_public ?? false);
     setProfile({
       name: p?.display_name ?? user.email?.split('@')[0] ?? '코치',
       avatar_url: p?.avatar_url ?? '',
@@ -1138,6 +1140,7 @@ export default function ProfileScreen() {
           coachId={coachId}
           coachName={profile.name}
           publicSlug={publicSlug}
+          isPublic={profileIsPublic}
         />
       ) : null}
     </Animated.View>

@@ -32,6 +32,7 @@ interface CoachQRModalProps {
   coachId: string;
   coachName?: string;
   publicSlug?: string | null;
+  isPublic?: boolean;
 }
 
 export default function CoachQRModal({
@@ -40,6 +41,7 @@ export default function CoachQRModal({
   coachId,
   coachName,
   publicSlug,
+  isPublic,
 }: CoachQRModalProps) {
   const qrValue = publicSlug
     ? `https://kerri.co.kr/coach/${publicSlug}`
@@ -232,7 +234,14 @@ export default function CoachQRModal({
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.actionBtn}
-                  onPress={() => { if (profileUrl) Linking.openURL(profileUrl); }}
+                  onPress={() => {
+                    if (!profileUrl) return;
+                    if (isPublic === false) {
+                      Alert.alert('비공개 상태예요', '프로필 공개 설정에서 공개로 변경하면 홈페이지를 확인할 수 있어요.');
+                      return;
+                    }
+                    Linking.openURL(profileUrl);
+                  }}
                 >
                   <Ionicons name="open-outline" size={16} color={Colors.primary} />
                   <Text style={styles.actionBtnText}>홈페이지 보기</Text>

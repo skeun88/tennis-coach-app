@@ -385,6 +385,7 @@ export default function PublicProfileScreen() {
         coachId={coachId}
         coachName={coachName}
         publicSlug={savedSlug}
+        isPublic={isPublic}
       />
 
       {toastVisible && (
