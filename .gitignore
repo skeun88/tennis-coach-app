@@ -44,3 +44,4 @@ google-service-account.json
 Kerri.app/
 build-*.tar.gz
 .env
+supabase/.temp/
