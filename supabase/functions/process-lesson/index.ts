@@ -182,9 +182,32 @@ const SYSTEM_PROMPT = `당신은 USTA/ITF 자격증을 보유한 전문 테니�
   ],
   "lesson_comparison": [
     { "skill": "forehand|backhand|serve|volley|footwork|rally|null", "point": "기술명 또는 짧은 변화 요약", "status": "improved|maintained|needs_work|regressed", "reason": "비교 근거 (없으면 빈 문자열)" }
-  ]
+  ],
+  "ntrp_evaluation": {
+    "forehand": 2.5,
+    "backhand": null,
+    "serve": null,
+    "volley": null,
+    "footwork": null,
+    "rally": null
+  }
 }
-drill_suggestions는 정확히 2개만 포함할 것.`
+drill_suggestions는 정확히 2개만 포함할 것.
+
+━━ NTRP 스트로크 평가 원칙 ━━
+• 이번 레슨에서 직접 코칭·관찰된 스트로크만 평가. 다루지 않은 스트로크는 반드시 null.
+• NTRP 1.0~5.0, 0.5단위 (1.0·1.5·2.0·2.5·3.0·3.5·4.0·4.5·5.0)
+  1.0 완전 초보 — 공 잘 못 맞힘
+  1.5 기초 연습 단계
+  2.0 기초 완성 — 스트로크 가능, 일관성 낮음
+  2.5 초중급 — 비교적 일관, 짧은 랠리 가능
+  3.0 중급 — 방향 조절, 크로스/다운라인 구사
+  3.5 중상급 — 스핀/슬라이스 활용, 전술 이해
+  4.0 상급 — 안정적, 적극적 전술 구사
+  4.5 준프로 — 모든 샷 높은 일관성
+  5.0 프로/전국대회 수준
+• 이전 레벨(user prompt의 "현재 NTRP 레벨" 참고)에서 1회 세션 최대 ±0.5 변화.
+• 코치 피드백 + 실제 수행 수준 종합 평가. 추측·과장 금지.`
 
 // 전사 전체를 그대로 사용 (샘플링 제거)
 // 한국어 1시간 레슨 전사 = ~8,000 토큰 수준, 비용 차이 미미하고 샘플링이 오히려 품질 저하
@@ -408,7 +431,7 @@ serve(async (req) => {
       console.log('[STT] standard mode: openai/whisper-1')
     }
 
-    const [whisperRes, memberRes, coachRes] = await Promise.all([
+    const [whisperRes, memberRes, coachRes, strokeLevelsRes] = await Promise.all([
       fetch(sttEndpoint, {
         method: 'POST',
         headers: { 'Authorization': sttAuthHeader },
@@ -420,6 +443,9 @@ serve(async (req) => {
       supabase.from('coach_profiles')
         .select('default_court_type, specialties, coaching_style')
         .eq('coach_id', coachId).single(),
+      supabase.from('member_stroke_levels')
+        .select('stroke, level, source')
+        .eq('member_id', memberId),
     ])
 
     const whisperData = await whisperRes.json()
@@ -460,6 +486,7 @@ serve(async (req) => {
     const member = memberRes.data
     const coachProfile = coachRes.data
     const effectiveCourtType = courtType || member?.court_type || coachProfile?.default_court_type || '풀코트야외'
+    const currentStrokeLevels: Array<{ stroke: string; level: number; source: string }> = strokeLevelsRes.data || []
 
     // ── Step 2: transcript 균등 샘플링 + 요약 ──
     const TRANSCRIPT_SUMMARY_PROMPT = `다음은 테니스 레슨 녹음 전체 전사입니다. 내용을 빠짐없이 분석해주세요.
@@ -661,6 +688,11 @@ ${historyContext || '(이전 레슨 기록 없음)'}
 ## 관련 교육 자료
 ${knowledgeContext || '(없음)'}
 
+## 현재 NTRP 레벨 (AI 평가 기준점)
+${currentStrokeLevels.length > 0
+  ? currentStrokeLevels.map(r => `${r.stroke}: ${r.level} (${r.source === 'coach' ? '코치인증' : 'AI'})`).join(', ')
+  : '(기록 없음 — 이번 레슨 관찰 기반으로 첫 평가)'}
+
 ## 지켜야 할 규칙
 - drill_suggestions는 정확히 2개만 작성하세요.
 - summary, session_goals, improvement_points, next_goals: "오늘 레슨 요약"에 포함된 기술/피드백만 분석하세요. 코치가 언급하지 않은 내용 추가 금지.
@@ -726,6 +758,12 @@ ${knowledgeContext || '(없음)'}
     const drillSuggestions = Array.isArray(parsed.drill_suggestions)
       ? parsed.drill_suggestions.slice(0, 2)
       : []
+
+    // NTRP 평가 추출 (bgTask에서 DB 저장)
+    const ntrpEval: Record<string, number | null> | null =
+      parsed.ntrp_evaluation && typeof parsed.ntrp_evaluation === 'object'
+        ? parsed.ntrp_evaluation
+        : null
 
     // ── Step 5: DB 저장 (비동기: update / 동기: insert) ──
     const lessonComparison = Array.isArray(parsed.lesson_comparison) && parsed.lesson_comparison.length > 0
@@ -836,6 +874,56 @@ ${knowledgeContext || '(없음)'}
           if (completedErr) console.error('member_report_status_completed_error:', completedErr)
         } else {
           console.error('member_report_status_skip: no plan id')
+        }
+
+        // ── NTRP 스트로크 레벨 업데이트 ──
+        if (ntrpEval) {
+          const VALID_STROKES = ['forehand', 'backhand', 'serve', 'volley', 'footwork', 'rally']
+          const toUpsert = VALID_STROKES
+            .filter(s => ntrpEval[s] !== null && ntrpEval[s] !== undefined && typeof ntrpEval[s] === 'number')
+            .filter(s => {
+              const existing = currentStrokeLevels.find(r => r.stroke === s)
+              return !existing || existing.source !== 'coach'
+            })
+            .map(s => ({
+              member_id: memberId,
+              stroke: s,
+              level: Math.round(Math.min(5.0, Math.max(1.0, ntrpEval[s] as number)) * 10) / 10,
+              source: 'ai',
+              updated_at: new Date().toISOString(),
+            }))
+
+          if (toUpsert.length > 0) {
+            const { error: strokeErr } = await supabase
+              .from('member_stroke_levels')
+              .upsert(toUpsert, { onConflict: 'member_id,stroke' })
+            if (strokeErr) {
+              console.error('ntrp_upsert_error:', strokeErr)
+            } else {
+              console.log('[NTRP] upserted', toUpsert.map(r => `${r.stroke}:${r.level}`).join(', '))
+
+              // ── NTRP 스냅샷 (레벨 변경 후 전체 현황 저장) ──
+              const { data: allLevels } = await supabase
+                .from('member_stroke_levels')
+                .select('stroke, level')
+                .eq('member_id', memberId)
+
+              if (allLevels && allLevels.length > 0) {
+                const levelsObj = Object.fromEntries(allLevels.map((r: { stroke: string; level: number }) => [r.stroke, r.level]))
+                const { error: snapErr } = await supabase
+                  .from('member_level_snapshots')
+                  .upsert({
+                    member_id: memberId,
+                    snapshot_date: new Date().toISOString().split('T')[0],
+                    levels: levelsObj,
+                  }, { onConflict: 'member_id,snapshot_date' })
+                if (snapErr) console.error('ntrp_snapshot_error:', snapErr)
+                else console.log('[NTRP] snapshot saved:', JSON.stringify(levelsObj))
+              }
+            }
+          } else {
+            console.log('[NTRP] no strokes to update (coach-certified or not observed)')
+          }
         }
 
         // AI 분석 완료 → 코치 push notification (PN-07: ai_report)
