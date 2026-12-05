@@ -20,6 +20,7 @@ import PlanUpsellModal from '../../components/PlanUpsellModal';
 import { notifyMemberMessage, notifyMemberReregister, notifyMemberAbsent } from '../../lib/notifications';
 import { detectScheduleType, ScheduleType } from '../../lib/scheduleTypeUtils';
 import { buildMemberUpsertPayload, MEMBER_LEVELS } from './member-form';
+import NtrpLevelSection from '../../components/NtrpLevelSection';
 import { ScheduleSection, DayTimes } from '../../components/ScheduleSection';
 type DateEntry = { date: string; startTime: string; duration: number };
 
@@ -85,7 +86,7 @@ function formatPhone(value: string): string {
 
 const ABSENCE_REASONS = ['개인사정', '부상', '일정충돌', '무단결석', '기타'] as const;
 const DEDUCTION_TYPES = ['정상차감', '미차감', '보강예정'] as const;
-type Tab = 'info' | 'attendance' | 'payment' | 'notes' | 'messages';
+type Tab = 'info' | 'attendance' | 'payment' | 'notes' | 'messages' | 'growth';
 
 
 async function checkConflicts(
@@ -1796,6 +1797,7 @@ const MINUTES = ['00', '10', '20', '30', '40', '50'];
 
   const TABS: { key: Tab; label: string; icon: string }[] = [
     { key: 'info', label: '정보', icon: 'person-outline' },
+    { key: 'growth', label: '성장', icon: 'stats-chart-outline' },
     { key: 'attendance', label: '출석', icon: 'checkbox-outline' },
     { key: 'payment', label: '결제', icon: 'card-outline' },
     { key: 'notes', label: '메모', icon: 'document-text-outline' },
@@ -2316,6 +2318,13 @@ const MINUTES = ['00', '10', '20', '30', '40', '50'];
                 </View>
               </View>
             ))}
+          </View>
+        )}
+
+        {/* GROWTH TAB */}
+        {tab === 'growth' && member && (
+          <View style={{ paddingBottom: 32 }}>
+            <NtrpLevelSection memberId={member.id} />
           </View>
         )}
 
