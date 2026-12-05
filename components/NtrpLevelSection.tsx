@@ -18,7 +18,8 @@ const STROKES: { key: StrokeKey; label: string }[] = [
   { key: 'rally', label: '랠리' },
 ];
 
-const NTRP_STEPS = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
+const NTRP_MIN = 1.0;
+const NTRP_MAX = 5.0;
 
 type StrokeLevelRow = {
   stroke: StrokeKey;
@@ -72,9 +73,8 @@ export default function NtrpLevelSection({ memberId }: Props) {
   function stepLevel(stroke: StrokeKey, dir: 1 | -1) {
     setDraft(prev => {
       const cur = prev[stroke] ?? 2.0;
-      const idx = NTRP_STEPS.indexOf(cur);
-      const clamped = Math.max(0, Math.min(NTRP_STEPS.length - 1, idx + dir));
-      return { ...prev, [stroke]: NTRP_STEPS[clamped] };
+      const next = Math.round((cur + dir * 0.1) * 10) / 10;
+      return { ...prev, [stroke]: Math.max(NTRP_MIN, Math.min(NTRP_MAX, next)) };
     });
   }
 
@@ -121,7 +121,7 @@ export default function NtrpLevelSection({ memberId }: Props) {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>NTRP 레벨</Text>
-          <Text style={styles.subtitle}>1.0 ~ 5.0 · 0.5 단위</Text>
+          <Text style={styles.subtitle}>1.0 ~ 5.0 · 0.1 단위</Text>
         </View>
         {!editing && (
           <TouchableOpacity style={styles.editBtn} onPress={startEdit}>
