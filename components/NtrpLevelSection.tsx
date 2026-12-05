@@ -80,20 +80,16 @@ export default function NtrpLevelSection({ memberId }: Props) {
 
   async function save() {
     setSaving(true);
-    const hasExisting = Object.keys(levels).length > 0;
-    const rows = STROKES.map(({ key }) => ({
-      member_id: memberId,
-      stroke: key,
-      level: draft[key],
-      source: hasExisting ? 'coach_edited' : 'coach_initial',
-      updated_at: new Date().toISOString(),
-    }));
     try {
-      const { error } = await (supabase as any)
-        .from('member_stroke_levels')
-        .upsert(rows, { onConflict: 'member_id,stroke' });
+      const { data, error } = await supabase.functions.invoke('set-member-levels', {
+        body: { member_id: memberId, levels: draft },
+      });
       if (error) {
         Alert.alert('저장 실패', error.message);
+        return;
+      }
+      if (data?.error) {
+        Alert.alert('저장 실패', data.error);
         return;
       }
     } catch (err: any) {
