@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity, Pressable, ScrollView, FlatList,
   Alert, Modal, TextInput, ActivityIndicator,
   PanResponder, Animated, Dimensions, Vibration, Platform, KeyboardAvoidingView,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -137,6 +138,7 @@ function yToMinutes(y: number): number {
 export default function ScheduleScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<ViewTab>('주간');
   const [initialLoaded, setInitialLoaded] = useState(false);
   const contentOpacity = useRef(new Animated.Value(0)).current;
@@ -1167,7 +1169,7 @@ export default function ScheduleScreen() {
             const colMap = computeColumns(lessons);
             const GRID_LEFT = 56;
             const GRID_RIGHT = 8;
-            const GRID_WIDTH = Dimensions.get('window').width - GRID_LEFT - GRID_RIGHT;
+            const GRID_WIDTH = windowWidth - GRID_LEFT - GRID_RIGHT;
             return lessons.map(lesson => {
               const startMin = timeToMinutes(lesson.start_time);
               const endMin = timeToMinutes(lesson.end_time);
@@ -1233,7 +1235,7 @@ export default function ScheduleScreen() {
               const top = (startMin - START_HOUR * 60) / 60 * HOUR_HEIGHT;
               const height = Math.max(56, (endMin - startMin) / 60 * HOUR_HEIGHT - 4);
               const GRID_LEFT = 56;
-              const GRID_WIDTH = Dimensions.get('window').width - GRID_LEFT - 8;
+              const GRID_WIDTH = windowWidth - GRID_LEFT - 8;
               return (
                 <TouchableOpacity
                   key={'pending-' + req.id}
@@ -1267,7 +1269,7 @@ export default function ScheduleScreen() {
 
   // ── 주간 뷰 (타임그리드) ─────────────────────────────────────
   function renderWeekGrid() {
-    const { width: SCREEN_W } = Dimensions.get('window');
+    const SCREEN_W = windowWidth;
     const TIME_COL = 56;
     const COL_W = Math.floor((SCREEN_W - TIME_COL) / 7);
     const displayDates = getOffsetWeekDates(weekOffset);

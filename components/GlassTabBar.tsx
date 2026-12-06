@@ -59,6 +59,7 @@ export default function GlassTabBar({ state, navigation }: BottomTabBarProps) {
   const innerWidth = width - MARGIN_H * 2;
   const tabWidth = innerWidth / TABS.length;
   const translateX = useRef(new Animated.Value(activeIndex * tabWidth)).current;
+  const prevTabWidthRef = useRef(tabWidth);
 
   // 접근성 설정 구독
   useEffect(() => {
@@ -80,10 +81,12 @@ export default function GlassTabBar({ state, navigation }: BottomTabBarProps) {
     return () => { s.remove(); h.remove(); };
   }, []);
 
-  // 선택 캡슐 이동
+  // 선택 캡슐 이동 — 화면 너비 변경(Z Fold 펼침/접힘) 시 즉시 스냅, 탭 전환 시 애니메이션
   useEffect(() => {
     const target = activeIndex * tabWidth;
-    if (reduceMotion) {
+    const widthChanged = prevTabWidthRef.current !== tabWidth;
+    prevTabWidthRef.current = tabWidth;
+    if (reduceMotion || widthChanged) {
       translateX.setValue(target);
       return;
     }
