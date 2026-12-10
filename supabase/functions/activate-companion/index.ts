@@ -8,11 +8,12 @@ const corsHeaders = {
 }
 
 const ERROR_MESSAGES: Record<string, { status: number; message: string }> = {
-  invalid_code:    { status: 404, message: '유효하지 않은 초대 코드입니다.\n관리자에게 확인해주세요.' },
-  code_used:       { status: 409, message: '이미 사용된 초대 코드입니다.\n관리자에게 새 코드를 요청해주세요.' },
-  code_expired:    { status: 410, message: '만료된 초대 코드입니다.\n관리자에게 새 코드를 요청해주세요.' },
-  limit_exceeded:  { status: 429, message: '입력 횟수를 초과했습니다.\n관리자에게 새 코드를 요청해주세요.' },
-  account_inactive:{ status: 403, message: '비활성화된 동승자 계정입니다. 관리자에게 문의해주세요.' },
+  invalid_code:      { status: 404, message: '유효하지 않은 초대 코드입니다.\n관리자에게 확인해주세요.' },
+  code_used:         { status: 409, message: '이미 사용된 초대 코드입니다.\n관리자에게 새 코드를 요청해주세요.' },
+  code_expired:      { status: 410, message: '만료된 초대 코드입니다.\n관리자에게 새 코드를 요청해주세요.' },
+  limit_exceeded:    { status: 429, message: '초대 코드 입력 횟수를 초과했습니다.\n관리자에게 새 코드를 요청해주세요.' },
+  account_inactive:  { status: 403, message: '비활성화된 동승자 계정입니다. 관리자에게 문의해주세요.' },
+  too_many_attempts: { status: 429, message: '입력 시도가 너무 많습니다. 1시간 후 다시 시도해주세요.' },
 }
 
 serve(async (req: Request) => {
@@ -55,6 +56,26 @@ serve(async (req: Request) => {
       return new Response(
         JSON.stringify({ error: 'invalid_token' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // 사용자별 입력 횟수 제한 (존재하지 않는 코드 포함 — 시간당 10회)
+    const { data: rateCheck, error: rateErr } = await admin.rpc('check_and_log_attempt', {
+      p_code_type: 'companion',
+      p_user_id: user.id,
+      p_ip_address: null,  // 인증 사용자는 user_id 기준
+      p_attempted_code: code,
+      p_max_per_hour: 10,
+    })
+
+    if (rateErr) {
+      console.error('check_and_log_attempt error:', rateErr)
+      // rate limit 오류는 무시하고 진행 (가용성 우선)
+    } else if (rateCheck?.error === 'too_many_attempts') {
+      const info = ERROR_MESSAGES.too_many_attempts
+      return new Response(
+        JSON.stringify({ error: 'too_many_attempts', message: info.message }),
+        { status: info.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 

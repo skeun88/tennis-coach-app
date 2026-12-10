@@ -26,6 +26,8 @@ CREATE TABLE parent_profiles (
 );
 
 -- RLS
+-- 참고: code_attempt_logs 테이블은 companion_tables.sql에서 생성
+-- parent 타입 시도도 동일 테이블에 기록됨
 ALTER TABLE parent_invite_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parent_profiles ENABLE ROW LEVEL SECURITY;
 
