@@ -150,12 +150,6 @@ export default function SettingsScreen() {
           <SettingRow icon="globe-outline" label="공개 프로필 설정" onPress={() => router.push('/settings/public-profile')} />
         </Group>
 
-        {/* ── 동승자 ── */}
-        <SectionHeader title="동승자" />
-        <Group>
-          <SettingRow icon="people-outline" label="동승자 관리" onPress={() => router.push('/settings/companions')} />
-        </Group>
-
         {/* ── 구독 ── */}
         <SectionHeader title="구독" />
         <Group>

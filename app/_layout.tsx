@@ -240,18 +240,18 @@ export default function RootLayout() {
       // 동승자 유형이면 활성화 여부 확인 후 분기
       AsyncStorage.getItem('kerri_login_user_type').then(async userType => {
         if (userType === 'companion') {
-          // companion_profiles 존재 여부 확인
-          let profile: { id: string } | null = null;
+          // companion_profiles 서버 검증 (is_active 포함)
+          let profile: { id: string; is_active: boolean } | null = null;
           try {
             const { data } = await supabase
               .from('companion_profiles')
-              .select('id')
+              .select('id, is_active')
               .eq('user_id', session.user.id)
               .maybeSingle();
             profile = data;
           } catch {}
 
-          if (!profile) {
+          if (!profile || !profile.is_active) {
             if (!inCompanionActivate) {
               router.replace('/(auth)/companion-activate');
             }

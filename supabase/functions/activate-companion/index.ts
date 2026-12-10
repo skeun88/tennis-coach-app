@@ -53,13 +53,19 @@ serve(async (req: Request) => {
     // 이미 활성화된 동승자인지 확인
     const { data: existing } = await admin
       .from('companion_profiles')
-      .select('id, coach_id')
+      .select('id, is_active')
       .eq('user_id', user.id)
       .maybeSingle()
 
     if (existing) {
+      if (!existing.is_active) {
+        return new Response(
+          JSON.stringify({ error: 'account_inactive', message: '비활성화된 동승자 계정입니다. 관리자에게 문의해주세요.' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
       return new Response(
-        JSON.stringify({ already_activated: true, coach_id: existing.coach_id }),
+        JSON.stringify({ already_activated: true }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
@@ -67,18 +73,31 @@ serve(async (req: Request) => {
     // 초대코드 조회
     const { data: inviteRow, error: codeErr } = await admin
       .from('companion_invite_codes')
-      .select('id, coach_id, is_used, expires_at')
+      .select('id, is_used, expires_at, attempt_count, max_attempts')
       .eq('code', code)
       .maybeSingle()
 
     if (codeErr || !inviteRow) {
       return new Response(
-        JSON.stringify({ error: 'invalid_code', message: '유효하지 않은 초대 코드입니다.\n코치에게 다시 확인해주세요.' }),
+        JSON.stringify({ error: 'invalid_code', message: '유효하지 않은 초대 코드입니다.\n관리자에게 다시 확인해주세요.' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
+    // 입력 횟수 초과 확인
+    if (inviteRow.attempt_count >= inviteRow.max_attempts) {
+      return new Response(
+        JSON.stringify({ error: 'limit_exceeded', message: '입력 횟수를 초과했습니다. 관리자에게 새 코드를 요청해주세요.' }),
+        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
     if (inviteRow.is_used) {
+      // 실패 시도 카운트 증가
+      await admin
+        .from('companion_invite_codes')
+        .update({ attempt_count: inviteRow.attempt_count + 1 })
+        .eq('id', inviteRow.id)
       return new Response(
         JSON.stringify({ error: 'code_used', message: '이미 사용된 초대 코드입니다.' }),
         { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -86,8 +105,12 @@ serve(async (req: Request) => {
     }
 
     if (inviteRow.expires_at && new Date(inviteRow.expires_at) < new Date()) {
+      await admin
+        .from('companion_invite_codes')
+        .update({ attempt_count: inviteRow.attempt_count + 1 })
+        .eq('id', inviteRow.id)
       return new Response(
-        JSON.stringify({ error: 'code_expired', message: '만료된 초대 코드입니다. 새 코드를 발급받으세요.' }),
+        JSON.stringify({ error: 'code_expired', message: '만료된 초대 코드입니다. 관리자에게 새 코드를 요청해주세요.' }),
         { status: 410, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
@@ -97,7 +120,6 @@ serve(async (req: Request) => {
       .from('companion_profiles')
       .insert({
         user_id: user.id,
-        coach_id: inviteRow.coach_id,
         invite_code_id: inviteRow.id,
         is_active: true,
       })
@@ -110,14 +132,14 @@ serve(async (req: Request) => {
       )
     }
 
-    // 코드 사용 처리
+    // 코드 사용 완료 처리
     await admin
       .from('companion_invite_codes')
       .update({ is_used: true, used_by: user.id, used_at: new Date().toISOString() })
       .eq('id', inviteRow.id)
 
     return new Response(
-      JSON.stringify({ success: true, coach_id: inviteRow.coach_id }),
+      JSON.stringify({ success: true }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
 

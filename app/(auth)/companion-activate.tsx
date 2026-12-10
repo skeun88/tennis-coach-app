@@ -49,12 +49,19 @@ export default function CompanionActivateScreen() {
 
       const data = await res.json();
 
+      if (data?.already_activated) {
+        router.replace('/(companion)');
+        return;
+      }
+
       if (!res.ok) {
         const msg =
           data?.message ??
-          (data?.error === 'invalid_code' ? '유효하지 않은 초대 코드입니다.\n코치에게 다시 확인해주세요.' :
-           data?.error === 'code_used' ? '이미 사용된 초대 코드입니다.' :
-           data?.error === 'code_expired' ? '만료된 초대 코드입니다.' :
+          (data?.error === 'invalid_code' ? '유효하지 않은 초대 코드입니다.\n관리자에게 다시 확인해주세요.' :
+           data?.error === 'code_used' ? '이미 사용된 초대 코드입니다.\n관리자에게 새 코드를 요청해주세요.' :
+           data?.error === 'code_expired' ? '만료된 초대 코드입니다.\n관리자에게 새 코드를 요청해주세요.' :
+           data?.error === 'limit_exceeded' ? '입력 횟수를 초과했습니다.\n관리자에게 새 코드를 요청해주세요.' :
+           data?.error === 'account_inactive' ? '비활성화된 계정입니다. 관리자에게 문의해주세요.' :
            '오류가 발생했습니다. 다시 시도해주세요.');
         setError(msg);
         return;
@@ -126,7 +133,7 @@ export default function CompanionActivateScreen() {
         </TouchableOpacity>
 
         <Text style={styles.helpText}>
-          초대 코드가 없다면 담당 코치에게 문의해주세요
+          초대 코드가 없다면 관리자에게 문의해주세요
         </Text>
       </View>
     </KeyboardAvoidingView>
