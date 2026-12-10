@@ -234,11 +234,31 @@ export default function RootLayout() {
     }
 
     const inCompanionGroup = segments[0] === '(companion)';
+    const inCompanionActivate = segments[0] === '(auth)' && (segments as string[])[1] === 'companion-activate';
 
     if (session && !inSubscriptionGroup) {
-      // 동승자 유형이면 companion 홈으로 분기
-      AsyncStorage.getItem('kerri_login_user_type').then(userType => {
+      // 동승자 유형이면 활성화 여부 확인 후 분기
+      AsyncStorage.getItem('kerri_login_user_type').then(async userType => {
         if (userType === 'companion') {
+          // companion_profiles 존재 여부 확인
+          let profile: { id: string } | null = null;
+          try {
+            const { data } = await supabase
+              .from('companion_profiles')
+              .select('id')
+              .eq('user_id', session.user.id)
+              .maybeSingle();
+            profile = data;
+          } catch {}
+
+          if (!profile) {
+            if (!inCompanionActivate) {
+              router.replace('/(auth)/companion-activate');
+            }
+            setNavReady();
+            return;
+          }
+
           if (!inCompanionGroup) {
             router.replace('/(companion)');
           }
@@ -358,6 +378,7 @@ export default function RootLayout() {
       <Stack.Screen name="settings/notifications" options={{ headerShown: false }} />
       <Stack.Screen name="settings/availability" options={{ headerShown: false }} />
       <Stack.Screen name="settings/faq" options={{ headerShown: false }} />
+      <Stack.Screen name="settings/companions" options={{ headerShown: false }} />
       <Stack.Screen name="subscription" options={{ headerShown: false }} />
       <Stack.Screen name="connect/qr" options={{ headerShown: false }} />
       <Stack.Screen name="connect/requests" options={{ headerShown: false }} />
