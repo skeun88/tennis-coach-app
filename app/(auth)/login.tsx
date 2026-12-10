@@ -10,8 +10,11 @@ import NaverLogin from '@react-native-seoul/naver-login';
 import { login as kakaoLogin, loginWithKakaoAccount } from '@react-native-seoul/kakao-login';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
+
+const USER_TYPE_KEY = 'kerri_login_user_type';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -58,10 +61,20 @@ export default function LoginScreen() {
   const [snsLoading, setSnsLoading] = useState<'google' | 'apple' | 'kakao' | 'naver' | null>(null);
   const [emailFocused, setEmailFocused] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
+  const [userType, setUserType] = useState<'coach' | 'companion'>('coach');
 
   useEffect(() => {
     initNaverLogin();
+    AsyncStorage.getItem(USER_TYPE_KEY).then(v => {
+      if (v === 'companion') setUserType('companion');
+    }).catch(() => {});
   }, []);
+
+  function handleSelectUserType(type: 'coach' | 'companion') {
+    setUserType(type);
+    AsyncStorage.setItem(USER_TYPE_KEY, type).catch(() => {});
+  }
+
   const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -283,6 +296,24 @@ export default function LoginScreen() {
           <Text style={styles.wordmark}>KERRI</Text>
           <Text style={styles.tagline}>레슨에만 집중하세요</Text>
           <Text style={styles.taglineSub}>회원 관리부터 레슨 기록까지,{'\n'}케리가 함께합니다.</Text>
+        </View>
+
+        {/* 사용자 유형 세그먼트 */}
+        <View style={styles.segment}>
+          <TouchableOpacity
+            style={[styles.segBtn, userType === 'coach' && styles.segBtnActive]}
+            onPress={() => handleSelectUserType('coach')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.segBtnText, userType === 'coach' && styles.segBtnTextActive]}>강사</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.segBtn, userType === 'companion' && styles.segBtnActive]}
+            onPress={() => handleSelectUserType('companion')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.segBtnText, userType === 'companion' && styles.segBtnTextActive]}>동승자</Text>
+          </TouchableOpacity>
         </View>
 
         {/* 폼 영역 */}
@@ -529,4 +560,29 @@ const styles = StyleSheet.create({
   // 약관
   termsText: { fontSize: 12, color: WARM_GRAY, textAlign: 'center', lineHeight: 18 },
   termsLink: { color: TERRACOTTA },
+
+  // 사용자 유형 세그먼트
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: '#EDE6DF',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 28,
+  },
+  segBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  segBtnActive: {
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  segBtnText: { fontSize: 14, fontWeight: '600', color: WARM_GRAY },
+  segBtnTextActive: { color: DARK_BROWN },
 });

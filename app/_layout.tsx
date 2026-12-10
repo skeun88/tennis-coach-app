@@ -5,6 +5,7 @@ import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Updates from 'expo-updates';
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { Text } from 'react-native';
 import * as Font from 'expo-font';
@@ -232,26 +233,38 @@ export default function RootLayout() {
       return;
     }
 
+    const inCompanionGroup = segments[0] === '(companion)';
+
     if (session && !inSubscriptionGroup) {
-      registerCoachPushToken().catch(() => {});
-      // 기존 사용자 동의 기록 소급 저장 (없는 경우에만, 실패 무시)
-      void (async () => {
-        try {
-          const { data } = await supabase.from('consent_logs').select('id').eq('user_id', session.user.id).limit(1);
-          if (!data || data.length === 0) {
-            await supabase.from('consent_logs').insert([
-              { user_id: session.user.id, consent_type: 'privacy', version: '1.0', platform: 'ios' },
-              { user_id: session.user.id, consent_type: 'terms', version: '1.0', platform: 'ios' },
-            ]);
+      // 동승자 유형이면 companion 홈으로 분기
+      AsyncStorage.getItem('kerri_login_user_type').then(userType => {
+        if (userType === 'companion') {
+          if (!inCompanionGroup) {
+            router.replace('/(companion)');
           }
-        } catch {}
-      })();
-      supabase
-        .from('coach_profiles')
-        .select('coach_id')
-        .eq('coach_id', session.user.id)
-        .maybeSingle()
-        .then(async ({ data, error }) => {
+          setNavReady();
+          return;
+        }
+
+        registerCoachPushToken().catch(() => {});
+        // 기존 사용자 동의 기록 소급 저장 (없는 경우에만, 실패 무시)
+        void (async () => {
+          try {
+            const { data } = await supabase.from('consent_logs').select('id').eq('user_id', session.user.id).limit(1);
+            if (!data || data.length === 0) {
+              await supabase.from('consent_logs').insert([
+                { user_id: session.user.id, consent_type: 'privacy', version: '1.0', platform: 'ios' },
+                { user_id: session.user.id, consent_type: 'terms', version: '1.0', platform: 'ios' },
+              ]);
+            }
+          } catch {}
+        })();
+        supabase
+          .from('coach_profiles')
+          .select('coach_id')
+          .eq('coach_id', session.user.id)
+          .maybeSingle()
+          .then(async ({ data, error }) => {
           // Network/Supabase error — show retry rather than log out
           if (error) {
             setStartupError(true);
@@ -317,6 +330,7 @@ export default function RootLayout() {
             setNavReady();
           });
         });
+      }).catch(() => { setNavReady(); });
       return;
     }
 
@@ -331,6 +345,7 @@ export default function RootLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="(companion)" />
       <Stack.Screen name="members/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="members/new" options={{ headerShown: false }} />
       <Stack.Screen name="lessons/[id]" options={{ headerShown: false }} />
