@@ -279,7 +279,10 @@ export default function LoginScreen() {
         || msg === 'user cancelled'
         || msg === 'The user cancelled the sign-in flow.';
       if (!userCancelled) {
-        Alert.alert('카카오 로그인 오류', msg);
+        const displayMsg = msg.includes('already been registered') || msg.includes('already registered')
+          ? '이 이메일로 이미 가입된 계정이 있어요.\n다른 로그인 방법(Apple, Google 등)을 시도해 보세요.'
+          : msg;
+        Alert.alert('카카오 로그인 오류', displayMsg);
       }
     } finally {
       setSnsLoading(null);
