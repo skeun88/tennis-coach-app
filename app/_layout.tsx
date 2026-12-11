@@ -293,6 +293,24 @@ export default function RootLayout() {
           setStartupError(false);
 
           if (!data) {
+            // coach_profiles 없음 — companion 계정인지 확인 (AsyncStorage 우회 방지)
+            let companionProfile: { id: string; is_active: boolean } | null = null;
+            try {
+              const { data: cp } = await supabase
+                .from('companion_profiles')
+                .select('id, is_active')
+                .eq('user_id', session.user.id)
+                .maybeSingle();
+              companionProfile = cp;
+            } catch {}
+
+            if (companionProfile?.is_active) {
+              await AsyncStorage.setItem('kerri_login_user_type', 'companion').catch(() => {});
+              router.replace('/(companion)');
+              setNavReady();
+              return;
+            }
+
             router.replace('/(auth)/onboarding');
             setNavReady();
             return;
