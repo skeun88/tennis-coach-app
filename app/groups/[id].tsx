@@ -42,6 +42,80 @@ function toKSTDateStr(d: Date): string {
   return kst.toISOString().split('T')[0];
 }
 
+function minutesToTime(m: number): string {
+  return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+}
+
+async function autoExtendSchedule(coachId: string, groupId: string, group: any) {
+  if (!group.schedule_days?.length || !group.start_time) return;
+
+  const { data: lastLesson } = await supabase
+    .from('lessons')
+    .select('date')
+    .eq('group_id', groupId)
+    .order('date', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!lastLesson) return;
+
+  const lastDate = new Date(lastLesson.date + 'T12:00:00+09:00');
+  const now = new Date();
+  const daysUntilLast = Math.floor((lastDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  if (daysUntilLast > 30) return;
+
+  const fromDate = new Date(lastDate);
+  fromDate.setDate(fromDate.getDate() + 1);
+  const toDate = new Date(fromDate);
+  toDate.setDate(toDate.getDate() + 60);
+
+  const startTimeStr: string = group.start_time.slice(0, 5);
+  const days: number[] = group.schedule_days;
+  const duration: number = group.duration_minutes ?? 60;
+  const [hh, mm] = startTimeStr.split(':').map(Number);
+  const startMin = hh * 60 + mm;
+
+  const lessonsToInsert: any[] = [];
+  const cur = new Date(fromDate);
+  while (cur <= toDate) {
+    if (days.includes(cur.getDay())) {
+      lessonsToInsert.push({
+        coach_id: coachId,
+        title: group.name,
+        date: toKSTDateStr(cur),
+        start_time: startTimeStr + ':00',
+        end_time: minutesToTime(startMin + duration) + ':00',
+        group_id: groupId,
+        source: 'manual',
+      });
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+
+  if (lessonsToInsert.length === 0) return;
+
+  const dates = [...new Set(lessonsToInsert.map((l: any) => l.date))];
+  const { data: existing } = await supabase.from('lessons').select('date, start_time').eq('group_id', groupId).in('date', dates);
+  const existingSet = new Set((existing ?? []).map((l: any) => `${l.date}_${l.start_time}`));
+  const filtered = lessonsToInsert.filter((l: any) => !existingSet.has(`${l.date}_${l.start_time}`));
+  if (filtered.length === 0) return;
+
+  const { data: insertedLessons } = await supabase.from('lessons').insert(filtered).select('id');
+  if (!insertedLessons) return;
+
+  const { data: classMembers } = await supabase.from('kids_class_members').select('member_id').eq('class_id', groupId).eq('is_active', true);
+  const memberIds = (classMembers ?? []).map((m: any) => m.member_id);
+  if (memberIds.length === 0) return;
+
+  const lmRows: any[] = [];
+  for (const lesson of insertedLessons) {
+    for (const memberId of memberIds) {
+      lmRows.push({ lesson_id: lesson.id, member_id: memberId });
+    }
+  }
+  if (lmRows.length > 0) await supabase.from('lesson_members').insert(lmRows);
+}
+
 export default function GroupDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -67,10 +141,9 @@ export default function GroupDetailScreen() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setLoading(false); return; }
 
-    const [groupRes, membersRes, lessonsRes] = await Promise.all([
+    const [groupRes, membersRes] = await Promise.all([
       supabase.from('kids_classes').select('*').eq('id', id).eq('coach_id', user.id).maybeSingle(),
       supabase.from('kids_class_members').select('id, member_id, joined_at, member:members(id, name, level, phone, auth_user_id, is_active)').eq('class_id', id).eq('is_active', true).order('joined_at'),
-      supabase.from('lessons').select('id, date, start_time, end_time').eq('group_id', id).gte('date', toKSTDateStr(new Date())).order('date').order('start_time').limit(10),
     ]);
 
     if (groupRes.error || !groupRes.data) {
@@ -82,7 +155,13 @@ export default function GroupDetailScreen() {
     setGroup(groupRes.data);
     setGroupMembers((membersRes.data ?? []) as any);
 
-    // 레슨 멤버 이름 조회
+    // 60일 자동 연장 (정기 스케줄이 있는 그룹만)
+    if (groupRes.data.schedule_days?.length) {
+      try { await autoExtendSchedule(user.id, id, groupRes.data); } catch {}
+    }
+
+    // 예정 레슨 조회
+    const lessonsRes = await supabase.from('lessons').select('id, date, start_time, end_time').eq('group_id', id).gte('date', toKSTDateStr(new Date())).order('date').order('start_time').limit(10);
     const lessons = lessonsRes.data ?? [];
     if (lessons.length > 0) {
       const lessonIds = lessons.map((l: any) => l.id);
