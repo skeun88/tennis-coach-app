@@ -161,3 +161,29 @@ export interface MemberNote {
   created_at: string;
   updated_at: string;
 }
+
+export interface Group {
+  id: string;
+  coach_id: string;
+  name: string;
+  schedule_days: number[] | null;
+  start_time: string | null;
+  duration_minutes: number | null;
+  location: string | null;
+  max_members: number | null;
+  is_active: boolean;
+  monthly_fee: number | null;
+  created_at: string;
+  updated_at: string;
+  member_count?: number;
+}
+
+export interface GroupMember {
+  id: string;
+  class_id: string;
+  member_id: string;
+  joined_at: string;
+  is_active: boolean;
+  created_at: string;
+  member?: Member;
+}

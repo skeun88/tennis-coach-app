@@ -24,6 +24,8 @@ type ViewTab = '일일' | '주간' | '월간';
 interface LessonWithMembers extends Lesson {
   memberNames: string[];
   memberIds: string[];
+  group_id?: string | null;
+  groupName?: string | null;
 }
 interface WeekLesson {
   date: string;
@@ -161,6 +163,7 @@ export default function ScheduleScreen() {
 
   // 새 레슨 등록 모달
   const [newModal, setNewModal] = useState(false);
+  const [newLessonMode, setNewLessonMode] = useState<'개인' | '그룹'>('개인');
   const [newMemberIds, setNewMemberIds] = useState<string[]>([]);
   const [newHour, setNewHour] = useState('10');
   const [newMinute, setNewMinute] = useState('00');
@@ -171,6 +174,9 @@ export default function ScheduleScreen() {
   const [hourPickerVisible, setHourPickerVisible] = useState(false);
   const [minutePickerVisible, setMinutePickerVisible] = useState(false);
   const [durationPickerVisible, setDurationPickerVisible] = useState(false);
+  const [groups, setGroups] = useState<{id: string; name: string; member_count: number}[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [groupSearch, setGroupSearch] = useState('');
 
   // 예약 요청
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
@@ -265,7 +271,22 @@ export default function ScheduleScreen() {
       if (!nameMap.has(row.lesson_id)) nameMap.set(row.lesson_id, []);
       nameMap.get(row.lesson_id)!.push(n);
     }
-    return lessonList.map(l => ({ ...l, memberNames: nameMap.get(l.id) ?? [], memberIds: idMap.get(l.id) ?? [] }));
+    // 그룹 정보 로드 (group_id 컬럼이 없는 경우 조용히 무시)
+    const groupMap = new Map<string, string>();
+    try {
+      const groupIds = lessonList.map(l => (l as any).group_id).filter(Boolean) as string[];
+      if (groupIds.length > 0) {
+        const { data: groupData } = await supabase.from('kids_classes').select('id, name').in('id', groupIds);
+        for (const g of groupData ?? []) groupMap.set(g.id, g.name);
+      }
+    } catch {}
+    return lessonList.map(l => ({
+      ...l,
+      memberNames: nameMap.get(l.id) ?? [],
+      memberIds: idMap.get(l.id) ?? [],
+      group_id: (l as any).group_id ?? null,
+      groupName: (l as any).group_id ? (groupMap.get((l as any).group_id) ?? null) : null,
+    }));
   }
 
   async function loadAvailability() {
@@ -627,6 +648,14 @@ export default function ScheduleScreen() {
         pkg_duration: m.lesson_packages?.duration_minutes ?? null,
       }));
       setMembers(data ?? []);
+      // 그룹 목록 로드
+      const { data: rawGroups } = await supabase.from('kids_classes')
+        .select('id, name, kids_class_members(id)')
+        .eq('coach_id', user.id).eq('is_active', true).order('name');
+      setGroups((rawGroups ?? []).map((g: any) => ({
+        id: g.id, name: g.name,
+        member_count: (g.kids_class_members ?? []).length,
+      })));
     })();
     // Realtime 불안정 대비: 15초 폴링으로 pending 요청 확인
     const pollInterval = setInterval(() => {
@@ -743,11 +772,18 @@ export default function ScheduleScreen() {
     setNewDuration(60);
     setNewMemberIds([]);
     setMemberSearch('');
+    setNewLessonMode('개인');
+    setSelectedGroupId(null);
+    setGroupSearch('');
     setNewModal(true);
   }
 
   async function handleSaveNew() {
-    if (newMemberIds.length === 0) { Alert.alert('오류', '회원을 선택해주세요.'); return; }
+    // 그룹 모드: selectedGroupId 필요
+    if (newLessonMode === '그룹' && !selectedGroupId) { Alert.alert('오류', '그룹을 선택해주세요.'); return; }
+    // 개인 모드: 회원 필요
+    if (newLessonMode === '개인' && newMemberIds.length === 0) { Alert.alert('오류', '회원을 선택해주세요.'); return; }
+
     const startMin = parseInt(newHour) * 60 + parseInt(newMinute);
     const endMin = startMin + newDuration;
     const startSt = minutesToTime(startMin) + ':00';
@@ -755,6 +791,7 @@ export default function ScheduleScreen() {
     setSavingNew(true);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setSavingNew(false); return; }
+
     // 오버랩 체크
     const { data: existing } = await supabase.from('lessons').select('id, start_time, end_time')
       .eq('coach_id', user.id).eq('date', selectedDate);
@@ -767,19 +804,37 @@ export default function ScheduleScreen() {
       Alert.alert('시간 충돌', minutesToTime(timeToMinutes((overlap as any).start_time)) + '~' + minutesToTime(timeToMinutes((overlap as any).end_time)) + ' 레슨과 시간이 겹칩니다.\n다른 시간을 선택해주세요.');
       return;
     }
-    const selectedNames = members.filter(m => newMemberIds.includes(m.id)).map(m => m.name);
-    const title = selectedNames.join(', ');
-    const { data: lesson, error } = await supabase.from('lessons').insert({
-      coach_id: user.id, title,
-      date: selectedDate, start_time: startSt, end_time: endSt,
-    }).select('id').single();
+
+    let title: string;
+    let memberIdsToLink: string[] = newMemberIds;
+    let groupIdForLesson: string | null = null;
+
+    if (newLessonMode === '그룹' && selectedGroupId) {
+      const selectedGroup = groups.find(g => g.id === selectedGroupId);
+      title = selectedGroup?.name ?? '그룹 레슨';
+      groupIdForLesson = selectedGroupId;
+      // 그룹 멤버 목록 조회
+      const { data: classMembers } = await supabase.from('kids_class_members')
+        .select('member_id').eq('class_id', selectedGroupId).eq('is_active', true);
+      memberIdsToLink = (classMembers ?? []).map((m: any) => m.member_id);
+    } else {
+      const selectedNames = members.filter(m => newMemberIds.includes(m.id)).map(m => m.name);
+      title = selectedNames.join(', ');
+    }
+
+    const lessonPayload: any = { coach_id: user.id, title, date: selectedDate, start_time: startSt, end_time: endSt };
+    if (groupIdForLesson) lessonPayload.group_id = groupIdForLesson;
+
+    const { data: lesson, error } = await supabase.from('lessons').insert(lessonPayload).select('id').single();
     if (error || !lesson) { setSavingNew(false); Alert.alert('오류', '등록 실패'); return; }
     // lesson_members 연결
-    for (const memberId of newMemberIds) {
+    for (const memberId of memberIdsToLink) {
       await supabase.from('lesson_members').insert({ lesson_id: lesson.id, member_id: memberId });
     }
     setSavingNew(false);
     setNewModal(false);
+    setSelectedGroupId(null);
+    setNewLessonMode('개인');
     loadDayLessons(selectedDate);
     // 당일 마지막 레슨 체크 알림 스케줄
     scheduleEndOfDayNotification(selectedDate);
@@ -1725,23 +1780,65 @@ export default function ScheduleScreen() {
               <TouchableOpacity onPress={() => setNewModal(false)}><Ionicons name="close" size={22} color={Colors.mutedFg} /></TouchableOpacity>
             </View>
             <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ padding: 20 }} keyboardShouldPersistTaps="handled">
-              {/* 회원 선택 */}
-              <Text style={styles.modalLabel}>회원 선택</Text>
-              <TextInput style={styles.modalInput} placeholder="이름 검색..." value={memberSearch} onChangeText={setMemberSearch} />
-              <ScrollView style={styles.memberList} nestedScrollEnabled>
-                {members.filter(m => m.name.includes(memberSearch)).map(m => {
-                  const selected = newMemberIds.includes(m.id);
-                  return (
-                    <TouchableOpacity key={m.id} style={[styles.memberItem, selected && styles.memberItemSelected]}
-                      onPress={() => setNewMemberIds(prev => selected ? prev.filter(id => id !== m.id) : [...prev, m.id])}>
-                      <Text style={[styles.memberItemText, selected && styles.memberItemTextSelected]}>{m.name}</Text>
-                      {selected && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-              {newMemberIds.length > 0 && (
-                <Text style={styles.selectedNames}>{members.filter(m => newMemberIds.includes(m.id)).map(m => m.name).join(', ')}</Text>
+              {/* 개인 / 그룹 토글 */}
+              <View style={{ flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.07)', borderRadius: 10, padding: 3, marginBottom: 16 }}>
+                {(['개인', '그룹'] as const).map(mode => (
+                  <TouchableOpacity
+                    key={mode}
+                    style={{ flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 8, backgroundColor: newLessonMode === mode ? S_TERRA : 'transparent' }}
+                    onPress={() => { setNewLessonMode(mode); setNewMemberIds([]); setSelectedGroupId(null); setMemberSearch(''); setGroupSearch(''); }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: newLessonMode === mode ? '#fff' : S_TEXT_MUTED }}>{mode}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {newLessonMode === '개인' ? (
+                <>
+                  {/* 회원 선택 */}
+                  <Text style={styles.modalLabel}>회원 선택</Text>
+                  <TextInput style={styles.modalInput} placeholder="이름 검색..." value={memberSearch} onChangeText={setMemberSearch} />
+                  <ScrollView style={styles.memberList} nestedScrollEnabled>
+                    {members.filter(m => m.name.includes(memberSearch)).map(m => {
+                      const selected = newMemberIds.includes(m.id);
+                      return (
+                        <TouchableOpacity key={m.id} style={[styles.memberItem, selected && styles.memberItemSelected]}
+                          onPress={() => setNewMemberIds(prev => selected ? prev.filter(id => id !== m.id) : [...prev, m.id])}>
+                          <Text style={[styles.memberItemText, selected && styles.memberItemTextSelected]}>{m.name}</Text>
+                          {selected && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                  {newMemberIds.length > 0 && (
+                    <Text style={styles.selectedNames}>{members.filter(m => newMemberIds.includes(m.id)).map(m => m.name).join(', ')}</Text>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* 그룹 선택 */}
+                  <Text style={styles.modalLabel}>그룹 선택</Text>
+                  <TextInput style={styles.modalInput} placeholder="그룹명 검색..." value={groupSearch} onChangeText={setGroupSearch} />
+                  <ScrollView style={styles.memberList} nestedScrollEnabled>
+                    {groups.filter(g => g.name.includes(groupSearch)).map(g => {
+                      const selected = selectedGroupId === g.id;
+                      return (
+                        <TouchableOpacity key={g.id} style={[styles.memberItem, selected && styles.memberItemSelected]}
+                          onPress={() => setSelectedGroupId(selected ? null : g.id)}>
+                          <Text style={[styles.memberItemText, selected && styles.memberItemTextSelected]}>{g.name}</Text>
+                          <Text style={{ fontSize: 12, color: selected ? Colors.primary : S_TEXT_MUTED }}>{g.member_count}명</Text>
+                          {selected && <Ionicons name="checkmark" size={16} color={Colors.primary} />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                    {groups.length === 0 && (
+                      <Text style={{ fontSize: 14, color: S_TEXT_MUTED, padding: 10, textAlign: 'center' }}>등록된 그룹이 없습니다</Text>
+                    )}
+                  </ScrollView>
+                  {selectedGroupId && (
+                    <Text style={styles.selectedNames}>{groups.find(g => g.id === selectedGroupId)?.name}</Text>
+                  )}
+                </>
               )}
 
               {/* 시작 시간 - Hour/Minute 스피너 */}
@@ -2087,7 +2184,9 @@ function DraggableLesson({
   })).current;
 
   const duration = timeToMinutes(lesson.end_time ?? '') - timeToMinutes(lesson.start_time ?? '');
-  const nameStr = lesson.memberNames.length > 0 ? lesson.memberNames.join(', ') : lesson.title.replace(/ 레슨$/, '');
+  const nameStr = lesson.groupName
+    ? `${lesson.groupName} (${lesson.memberNames.length}명)`
+    : lesson.memberNames.length > 0 ? lesson.memberNames.join(', ') : lesson.title.replace(/ 레슨$/, '');
   const startTimeStr = lesson.start_time?.slice(0, 5) ?? '';
   const isShort = duration <= 20 || height <= 44;
 
@@ -2230,7 +2329,9 @@ function WeekDraggableBlock({
     onShouldBlockNativeResponder: () => dragging.current,
   })).current;
 
-  const nameStr = lesson.memberNames.length > 0 ? lesson.memberNames.join(', ') : lesson.title.replace(/ 레슨$/, '');
+  const nameStr = lesson.groupName
+    ? `${lesson.groupName} (${lesson.memberNames.length}명)`
+    : lesson.memberNames.length > 0 ? lesson.memberNames.join(', ') : lesson.title.replace(/ 레슨$/, '');
   const startTimeStr = lesson.start_time?.slice(0, 5) ?? '';
 
   const cardBg = attStatus === 'absent' ? S_ABS_BG

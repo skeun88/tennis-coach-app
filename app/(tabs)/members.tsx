@@ -8,7 +8,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
-import { Member, MemberLevel } from '../../types';
+import { Member, MemberLevel, Group } from '../../types';
 import { Colors } from '../../lib/theme';
 import TerracottaRefreshControl from '../../components/TerracottaRefreshControl';
 import SkeletonBox from '../../components/SkeletonBox';
@@ -20,8 +20,10 @@ interface MemberWithUnread extends Member {
 }
 
 type FilterType = '전체' | '활성' | '체험' | '미납' | '만료예정';
+type ViewMode = '개인' | '그룹';
 
 const FILTERS: FilterType[] = ['전체', '활성', '체험', '미납', '만료예정'];
+const DAYS_KR = ['일', '월', '화', '수', '목', '금', '토'];
 
 const LEVEL_BADGE: Record<string, { bg: string; text: string }> = {
   '입문': { bg: '#FBF2EF', text: '#C0755A' },
@@ -34,6 +36,9 @@ const LEVEL_BADGE: Record<string, { bg: string; text: string }> = {
 export default function MembersScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [viewMode, setViewMode] = useState<ViewMode>('개인');
+
+  // 개인회원 상태
   const [members, setMembers] = useState<MemberWithUnread[]>([]);
   const [filtered, setFiltered] = useState<MemberWithUnread[]>([]);
   const [search, setSearch] = useState('');
@@ -44,6 +49,11 @@ export default function MembersScreen() {
   const [loadError, setLoadError] = useState(false);
   const contentOpacity = useRef(new Animated.Value(0)).current;
 
+  // 그룹 상태
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [groupsLoaded, setGroupsLoaded] = useState(false);
+  const [groupRefreshing, setGroupRefreshing] = useState(false);
+
   async function loadMembers() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
@@ -53,7 +63,6 @@ export default function MembersScreen() {
     const { data: rawMembers, error } = await query;
     if (error) { console.error('[회원] 목록 조회 실패:', error); if (!initialLoaded) setLoadError(true); return false; }
     if (!rawMembers) { setMembers([]); setInitialLoaded(true); return; }
-    // fetch 완료 후 로그아웃 등으로 user가 바뀌었으면 버림
     const { data: { user: nowUser } } = await supabase.auth.getUser();
     if (nowUser?.id !== currentUserId) return;
 
@@ -111,9 +120,28 @@ export default function MembersScreen() {
     setPackageCount(count ?? 0);
   }
 
+  async function loadGroups() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { data, error } = await supabase
+      .from('kids_classes')
+      .select('*, kids_class_members(id)')
+      .eq('coach_id', user.id)
+      .eq('is_active', true)
+      .order('name');
+    if (error) { console.error('[그룹] 목록 조회 실패:', error); return false; }
+    const enriched = (data ?? []).map((g: any) => ({
+      ...g,
+      member_count: (g.kids_class_members ?? []).filter((m: any) => m).length,
+    }));
+    setGroups(enriched);
+    setGroupsLoaded(true);
+  }
+
   useFocusEffect(useCallback(() => {
     loadMembers();
     loadPackageCount();
+    loadGroups();
   }, [filter]));
 
   useEffect(() => {
@@ -122,6 +150,8 @@ export default function MembersScreen() {
         setInitialLoaded(false);
         setLoadError(false);
         setMembers([]);
+        setGroups([]);
+        setGroupsLoaded(false);
       }
     });
     return () => authSub.unsubscribe();
@@ -163,7 +193,6 @@ export default function MembersScreen() {
           </View>
         ) : (
           <View style={{ paddingHorizontal: 16, gap: 0 }}>
-            {/* 회원 행 5개 스켈레톤 */}
             {[0, 1, 2, 3, 4].map(i => (
               <View
                 key={i}
@@ -199,145 +228,240 @@ export default function MembersScreen() {
       <View style={styles.header}>
         <View>
           <Text style={styles.headerTitle}>회원</Text>
-          <Text style={styles.headerSub}>총 {members.length}명</Text>
+          <Text style={styles.headerSub}>
+            {viewMode === '개인' ? `총 ${members.length}명` : `그룹 ${groups.length}개`}
+          </Text>
         </View>
-        <TouchableOpacity style={styles.registerBtn} onPress={() => router.push('/members/new')}>
-          <Ionicons name="person-add" size={18} color="#fff" />
-          <Text style={styles.registerBtnText}>회원 등록</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* 레슨권 관리 카드 */}
-      <TouchableOpacity
-        style={styles.packageCard}
-        onPress={() => router.push('/lesson-packages/')}
-        activeOpacity={0.85}
-      >
-        <View style={styles.packageLeft}>
-          <View style={styles.packageIconBox}>
-            <Ionicons name="card-outline" size={20} color="#C0755A" />
-          </View>
-          <View>
-            <Text style={styles.packageTitle}>레슨권 관리</Text>
-            <Text style={styles.packageDesc}>운영 중인 레슨을 등록하고 새로운 문의를 받아보세요</Text>
-            <Text style={styles.packageSub}>
-              {packageCount > 0 ? `${packageCount}종 등록` : '등록된 레슨권 없음'}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.packageRight}>
-          <Text style={styles.packageAction}>관리하기</Text>
-          <Ionicons name="chevron-forward" size={15} color="#C0755A" />
-        </View>
-      </TouchableOpacity>
-
-      {/* 검색 */}
-      <View style={styles.searchWrap}>
-        <Ionicons name="search" size={16} color="#8B7355" style={{ marginRight: 8 }} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="이름 또는 전화번호 검색"
-          placeholderTextColor="#C4B49E"
-          value={search}
-          onChangeText={setSearch}
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')}>
-            <Ionicons name="close-circle" size={16} color="#C4B49E" />
+        {viewMode === '개인' ? (
+          <TouchableOpacity style={styles.registerBtn} onPress={() => router.push('/members/new')}>
+            <Ionicons name="person-add" size={18} color="#fff" />
+            <Text style={styles.registerBtnText}>회원 등록</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.registerBtn} onPress={() => router.push('/groups/new' as any)}>
+            <Ionicons name="add" size={18} color="#fff" />
+            <Text style={styles.registerBtnText}>그룹 추가</Text>
           </TouchableOpacity>
         )}
       </View>
 
-      {/* 필터 칩 */}
-      <View style={styles.filterScrollWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          removeClippedSubviews={false}
-          contentContainerStyle={styles.filterChips}
+      {/* 세그먼트 컨트롤 */}
+      <View style={styles.segmentWrap}>
+        <TouchableOpacity
+          style={[styles.segBtn, viewMode === '개인' && styles.segBtnActive]}
+          onPress={() => setViewMode('개인')}
         >
-          {FILTERS.map(f => (
-            <TouchableOpacity
-              key={f}
-              style={[styles.chip, filter === f && styles.chipActive]}
-              onPress={() => setFilter(f)}
-            >
-              <Text numberOfLines={1} style={[styles.chipText, filter === f && styles.chipTextActive]}>{f}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+          <Ionicons name="person" size={14} color={viewMode === '개인' ? '#fff' : '#8B7355'} />
+          <Text style={[styles.segBtnText, viewMode === '개인' && styles.segBtnTextActive]}>개인회원</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.segBtn, viewMode === '그룹' && styles.segBtnActive]}
+          onPress={() => setViewMode('그룹')}
+        >
+          <Ionicons name="people" size={14} color={viewMode === '그룹' ? '#fff' : '#8B7355'} />
+          <Text style={[styles.segBtnText, viewMode === '그룹' && styles.segBtnTextActive]}>그룹</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* 회원 목록 */}
-      <FlatList
-        data={filtered}
-        keyExtractor={item => item.id}
-        style={{ flex: 1 }}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + FLOATING_TAB_BAR_SPACE + 24 }]}
-        refreshControl={
-          <TerracottaRefreshControl
-            refreshing={refreshing}
-            onRefresh={async () => {
-              setRefreshing(true);
-              try {
-                const ok = await loadMembers();
-                if (ok === false) Alert.alert('새로고침 실패', '네트워크 상태를 확인하고 다시 시도해 주세요.');
-              } catch (e) { console.error('[회원] 새로고침 실패:', e); Alert.alert('새로고침 실패', '네트워크 상태를 확인하고 다시 시도해 주세요.'); }
-              finally { setRefreshing(false); }
+      {viewMode === '개인' ? (
+        <>
+          {/* 레슨권 관리 카드 */}
+          <TouchableOpacity
+            style={styles.packageCard}
+            onPress={() => router.push('/lesson-packages/')}
+            activeOpacity={0.85}
+          >
+            <View style={styles.packageLeft}>
+              <View style={styles.packageIconBox}>
+                <Ionicons name="card-outline" size={20} color="#C0755A" />
+              </View>
+              <View>
+                <Text style={styles.packageTitle}>레슨권 관리</Text>
+                <Text style={styles.packageDesc}>운영 중인 레슨을 등록하고 새로운 문의를 받아보세요</Text>
+                <Text style={styles.packageSub}>
+                  {packageCount > 0 ? `${packageCount}종 등록` : '등록된 레슨권 없음'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.packageRight}>
+              <Text style={styles.packageAction}>관리하기</Text>
+              <Ionicons name="chevron-forward" size={15} color="#C0755A" />
+            </View>
+          </TouchableOpacity>
+
+          {/* 검색 */}
+          <View style={styles.searchWrap}>
+            <Ionicons name="search" size={16} color="#8B7355" style={{ marginRight: 8 }} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="이름 또는 전화번호 검색"
+              placeholderTextColor="#C4B49E"
+              value={search}
+              onChangeText={setSearch}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch('')}>
+                <Ionicons name="close-circle" size={16} color="#C4B49E" />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* 필터 칩 */}
+          <View style={styles.filterScrollWrap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              removeClippedSubviews={false}
+              contentContainerStyle={styles.filterChips}
+            >
+              {FILTERS.map(f => (
+                <TouchableOpacity
+                  key={f}
+                  style={[styles.chip, filter === f && styles.chipActive]}
+                  onPress={() => setFilter(f)}
+                >
+                  <Text numberOfLines={1} style={[styles.chipText, filter === f && styles.chipTextActive]}>{f}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* 회원 목록 */}
+          <FlatList
+            data={filtered}
+            keyExtractor={item => item.id}
+            style={{ flex: 1 }}
+            contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + FLOATING_TAB_BAR_SPACE + 24 }]}
+            refreshControl={
+              <TerracottaRefreshControl
+                refreshing={refreshing}
+                onRefresh={async () => {
+                  setRefreshing(true);
+                  try {
+                    const ok = await loadMembers();
+                    if (ok === false) Alert.alert('새로고침 실패', '네트워크 상태를 확인하고 다시 시도해 주세요.');
+                  } catch (e) { Alert.alert('새로고침 실패', '네트워크 상태를 확인하고 다시 시도해 주세요.'); }
+                  finally { setRefreshing(false); }
+                }}
+              />
+            }
+            ListEmptyComponent={
+              <View style={styles.empty}>
+                <Ionicons name="people-outline" size={48} color="#C4B49E" />
+                <Text style={styles.emptyText}>회원이 없습니다</Text>
+              </View>
+            }
+            renderItem={({ item, index }) => {
+              const initials = item.name.slice(0, 1);
+              const badge = LEVEL_BADGE[item.level] ?? LEVEL_BADGE['입문'];
+              const isFirst = index === 0;
+              const isLast = index === filtered.length - 1;
+              const hasUnread = (item.unread_count ?? 0) > 0;
+              return (
+                <TouchableOpacity
+                  style={[
+                    styles.memberRow,
+                    isFirst && styles.memberRowFirst,
+                    isLast && styles.memberRowLast,
+                    !isLast && styles.memberRowDivider,
+                    hasUnread && styles.memberRowUnread,
+                  ]}
+                  onPress={() => router.push(`/members/${item.id}`)}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.memberAvatar, { backgroundColor: badge.bg }]}>
+                    <Text style={[styles.memberAvatarText, { color: badge.text }]}>{initials}</Text>
+                  </View>
+                  <View style={styles.memberInfo}>
+                    <View style={styles.memberNameRow}>
+                      <Text style={styles.memberName}>{item.name}</Text>
+                      <View style={[styles.levelBadge, { backgroundColor: badge.bg }]}>
+                        <Text style={[styles.levelText, { color: badge.text }]}>{item.level}</Text>
+                      </View>
+                      {hasUnread && (
+                        <View style={styles.newMsgBadge}>
+                          <Ionicons name="chatbubble" size={10} color="#fff" />
+                          <Text style={styles.newMsgText}>새 메시지</Text>
+                          <View style={styles.newMsgCount}>
+                            <Text style={styles.newMsgCountText}>{item.unread_count}</Text>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.memberPhone}>{item.phone}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color="#C4B49E" />
+                </TouchableOpacity>
+              );
             }}
           />
-        }
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons name="people-outline" size={48} color="#C4B49E" />
-            <Text style={styles.emptyText}>회원이 없습니다</Text>
-          </View>
-        }
-        renderItem={({ item, index }) => {
-          const initials = item.name.slice(0, 1);
-          const badge = LEVEL_BADGE[item.level] ?? LEVEL_BADGE['입문'];
-          const isFirst = index === 0;
-          const isLast = index === filtered.length - 1;
-          const hasUnread = (item.unread_count ?? 0) > 0;
-          return (
-            <TouchableOpacity
-              style={[
-                styles.memberRow,
-                isFirst && styles.memberRowFirst,
-                isLast && styles.memberRowLast,
-                !isLast && styles.memberRowDivider,
-                hasUnread && styles.memberRowUnread,
-              ]}
-              onPress={() => router.push(`/members/${item.id}`)}
-              activeOpacity={0.7}
-            >
-              <View style={[styles.memberAvatar, { backgroundColor: badge.bg }]}>
-                <Text style={[styles.memberAvatarText, { color: badge.text }]}>{initials}</Text>
-              </View>
-              <View style={styles.memberInfo}>
-                <View style={styles.memberNameRow}>
-                  <Text style={styles.memberName}>{item.name}</Text>
-                  <View style={[styles.levelBadge, { backgroundColor: badge.bg }]}>
-                    <Text style={[styles.levelText, { color: badge.text }]}>{item.level}</Text>
-                  </View>
-                  {hasUnread && (
-                    <View style={styles.newMsgBadge}>
-                      <Ionicons name="chatbubble" size={10} color="#fff" />
-                      <Text style={styles.newMsgText}>새 메시지</Text>
-                      <View style={styles.newMsgCount}>
-                        <Text style={styles.newMsgCountText}>{item.unread_count}</Text>
-                      </View>
-                    </View>
-                  )}
+        </>
+      ) : (
+        /* 그룹 뷰 */
+        <FlatList
+          data={groups}
+          keyExtractor={item => item.id}
+          style={{ flex: 1 }}
+          contentContainerStyle={[{ paddingHorizontal: 16, paddingTop: 4 }, { paddingBottom: insets.bottom + FLOATING_TAB_BAR_SPACE + 24 }]}
+          refreshControl={
+            <TerracottaRefreshControl
+              refreshing={groupRefreshing}
+              onRefresh={async () => {
+                setGroupRefreshing(true);
+                await loadGroups();
+                setGroupRefreshing(false);
+              }}
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="people-circle-outline" size={48} color="#C4B49E" />
+              <Text style={styles.emptyText}>그룹이 없습니다</Text>
+              <Text style={{ fontSize: 13, color: '#C4B49E', marginTop: 4, textAlign: 'center' }}>
+                오른쪽 상단 버튼으로 그룹을 추가하세요
+              </Text>
+            </View>
+          }
+          renderItem={({ item, index }) => {
+            const isFirst = index === 0;
+            const isLast = index === groups.length - 1;
+            const scheduleDays: number[] = item.schedule_days ?? [];
+            const startTime = item.start_time ? item.start_time.slice(0, 5) : null;
+            const scheduleStr = scheduleDays.length > 0
+              ? scheduleDays.map(d => DAYS_KR[d]).join('·') + (startTime ? ` ${startTime}` : '')
+              : '일정 미설정';
+            const memberCount = item.member_count ?? 0;
+            return (
+              <TouchableOpacity
+                style={[
+                  styles.groupRow,
+                  isFirst && styles.memberRowFirst,
+                  isLast && styles.memberRowLast,
+                  !isLast && styles.memberRowDivider,
+                ]}
+                onPress={() => router.push(`/groups/${item.id}` as any)}
+                activeOpacity={0.7}
+              >
+                <View style={styles.groupIconBox}>
+                  <Ionicons name="people" size={22} color="#C0755A" />
                 </View>
-                <Text style={styles.memberPhone}>{item.phone}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color="#C4B49E" />
-            </TouchableOpacity>
-          );
-        }}
-      />
-
+                <View style={styles.groupInfo}>
+                  <View style={styles.groupNameRow}>
+                    <Text style={styles.groupName}>{item.name}</Text>
+                    <View style={styles.groupCountBadge}>
+                      <Text style={styles.groupCountText}>
+                        {memberCount}명{item.max_members ? `/${item.max_members}명` : ''}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.groupSchedule}>{scheduleStr}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#C4B49E" />
+              </TouchableOpacity>
+            );
+          }}
+        />
+      )}
     </Animated.View>
   );
 }
@@ -358,6 +482,18 @@ const styles = StyleSheet.create({
     shadowColor: '#C0755A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 8, elevation: 3,
   },
   registerBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+
+  segmentWrap: {
+    flexDirection: 'row', marginHorizontal: 16, marginBottom: 12,
+    backgroundColor: 'rgba(0,0,0,0.07)', borderRadius: 12, padding: 3,
+  },
+  segBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 5, paddingVertical: 8, borderRadius: 10,
+  },
+  segBtnActive: { backgroundColor: '#C0755A' },
+  segBtnText: { fontSize: 14, fontWeight: '700', color: '#8B7355' },
+  segBtnTextActive: { color: '#fff' },
 
   packageCard: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -436,7 +572,21 @@ const styles = StyleSheet.create({
   },
   newMsgCountText: { color: '#fff', fontSize: 12, fontWeight: '800' },
 
+  groupRow: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 14, minHeight: 72,
+  },
+  groupIconBox: {
+    width: 44, height: 44, borderRadius: 22, backgroundColor: '#FBF2EF',
+    justifyContent: 'center', alignItems: 'center', marginRight: 12,
+  },
+  groupInfo: { flex: 1 },
+  groupNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  groupName: { fontSize: 15, fontWeight: '700', color: '#3E2B22' },
+  groupCountBadge: { backgroundColor: '#FBF2EF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  groupCountText: { fontSize: 12, fontWeight: '600', color: '#C0755A' },
+  groupSchedule: { fontSize: 13, color: '#8B7355' },
+
   empty: { alignItems: 'center', padding: 60 },
   emptyText: { fontSize: 15, color: '#C4B49E', fontWeight: '500', marginTop: 12 },
-
 });
