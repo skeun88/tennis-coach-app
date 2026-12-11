@@ -244,7 +244,7 @@ export default function GroupDetailScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View style={styles.container}>
         <SettingsHeader title="그룹 상세" />
         <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} />
       </View>
@@ -260,7 +260,7 @@ export default function GroupDetailScreen() {
     : '일정 미설정';
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={styles.container}>
       <SettingsHeader title={group.name} />
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
 

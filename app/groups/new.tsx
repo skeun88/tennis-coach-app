@@ -41,6 +41,7 @@ export default function GroupNewScreen() {
   const [dayTimes, setDayTimes] = useState<DayTimes>({});
   const [byDateEntries, setByDateEntries] = useState<DateEntry[]>([]);
   const [startDate, setStartDate] = useState(toKSTDateStr(new Date()));
+  const [lessonCount, setLessonCount] = useState('');
   const [showDurationPicker, setShowDurationPicker] = useState(false);
 
   useFocusEffect(useCallback(() => {
@@ -112,8 +113,9 @@ export default function GroupNewScreen() {
     }
 
     // 스케줄 생성
+    const maxCount = lessonCount ? parseInt(lessonCount) : undefined;
     if (scheduleType === 'regular' && scheduleDays.length > 0 && groupId) {
-      await generateRegularLessons(user.id, groupId, groupPayload.name, scheduleDays, dayTimes, duration, startDate);
+      await generateRegularLessons(user.id, groupId, groupPayload.name, scheduleDays, dayTimes, duration, startDate, maxCount);
     } else if (scheduleType === 'by_date' && byDateEntries.length > 0 && groupId) {
       await generateByDateLessons(user.id, groupId, groupPayload.name, byDateEntries, duration);
     }
@@ -122,10 +124,10 @@ export default function GroupNewScreen() {
     router.back();
   }
 
-  async function generateRegularLessons(coachId: string, groupId: string, title: string, days: number[], times: DayTimes, durationMin: number, from: string) {
+  async function generateRegularLessons(coachId: string, groupId: string, title: string, days: number[], times: DayTimes, durationMin: number, from: string, maxCount?: number) {
     const fromDate = new Date(from + 'T12:00:00+09:00');
     const toDate = new Date(fromDate);
-    toDate.setDate(toDate.getDate() + 60);
+    toDate.setDate(toDate.getDate() + (maxCount ? 365 : 60));
 
     // 그룹 멤버 목록
     const { data: classMembers } = await supabase.from('kids_class_members').select('member_id').eq('class_id', groupId).eq('is_active', true);
@@ -134,10 +136,12 @@ export default function GroupNewScreen() {
     const lessonsToInsert: any[] = [];
     const cur = new Date(fromDate);
     while (cur <= toDate) {
+      if (maxCount && lessonsToInsert.length >= maxCount) break;
       const dow = cur.getDay();
       if (days.includes(dow)) {
         const dayTimeList = times[dow] ?? [];
         for (const t of dayTimeList) {
+          if (maxCount && lessonsToInsert.length >= maxCount) break;
           const [hh, mm] = t.split(':').map(Number);
           const startMin = hh * 60 + mm;
           const endMin = startMin + durationMin;
@@ -209,7 +213,7 @@ export default function GroupNewScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View style={styles.container}>
         <SettingsHeader title={isEdit ? '그룹 수정' : '그룹 추가'} />
         <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} />
       </View>
@@ -218,7 +222,7 @@ export default function GroupNewScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View style={styles.container}>
         <SettingsHeader title={isEdit ? '그룹 수정' : '그룹 추가'} />
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
 
@@ -239,6 +243,16 @@ export default function GroupNewScreen() {
             placeholderTextColor={Colors.placeholder}
             value={maxMembers}
             onChangeText={t => setMaxMembers(t.replace(/[^0-9]/g, ''))}
+            keyboardType="number-pad"
+          />
+
+          <Text style={styles.sectionLabel}>총 레슨 횟수</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="미입력 시 60일치 자동 생성"
+            placeholderTextColor={Colors.placeholder}
+            value={lessonCount}
+            onChangeText={t => setLessonCount(t.replace(/[^0-9]/g, ''))}
             keyboardType="number-pad"
           />
 
