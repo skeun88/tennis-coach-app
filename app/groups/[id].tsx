@@ -49,6 +49,14 @@ function minutesToTime(m: number): string {
 async function autoExtendSchedule(coachId: string, groupId: string, group: any) {
   if (!group.schedule_days?.length || !group.start_time) return;
 
+  // lesson_count 제한이 있으면 현재 총 레슨 수 확인
+  let currentCount = 0;
+  if (group.lesson_count) {
+    const { count } = await supabase.from('lessons').select('id', { count: 'exact', head: true }).eq('group_id', groupId);
+    currentCount = count ?? 0;
+    if (currentCount >= group.lesson_count) return;
+  }
+
   const { data: lastLesson } = await supabase
     .from('lessons')
     .select('date')
@@ -97,7 +105,14 @@ async function autoExtendSchedule(coachId: string, groupId: string, group: any) 
   const dates = [...new Set(lessonsToInsert.map((l: any) => l.date))];
   const { data: existing } = await supabase.from('lessons').select('date, start_time').eq('group_id', groupId).in('date', dates);
   const existingSet = new Set((existing ?? []).map((l: any) => `${l.date}_${l.start_time}`));
-  const filtered = lessonsToInsert.filter((l: any) => !existingSet.has(`${l.date}_${l.start_time}`));
+  let filtered = lessonsToInsert.filter((l: any) => !existingSet.has(`${l.date}_${l.start_time}`));
+
+  // lesson_count 남은 횟수만큼만 생성
+  if (group.lesson_count) {
+    const remaining = group.lesson_count - currentCount;
+    filtered = filtered.slice(0, remaining);
+  }
+
   if (filtered.length === 0) return;
 
   const { data: insertedLessons } = await supabase.from('lessons').insert(filtered).select('id');
@@ -202,8 +217,27 @@ export default function GroupDetailScreen() {
       is_active: true,
     }));
     const { error } = await supabase.from('kids_class_members').insert(rows);
+    if (error) { setAddingSaving(false); Alert.alert('오류', '회원 추가에 실패했어요.'); return; }
+
+    // 미래 레슨에 lesson_members 동기화
+    const today = toKSTDateStr(new Date());
+    const { data: futureLessons } = await supabase.from('lessons').select('id').eq('group_id', id).gte('date', today);
+    if (futureLessons && futureLessons.length > 0) {
+      const lessonIds = futureLessons.map((l: any) => l.id);
+      const { data: existing } = await supabase.from('lesson_members').select('lesson_id, member_id').in('lesson_id', lessonIds).in('member_id', selectedToAdd);
+      const existingSet = new Set((existing ?? []).map((e: any) => `${e.lesson_id}_${e.member_id}`));
+      const lmRows: any[] = [];
+      for (const lesson of futureLessons) {
+        for (const memberId of selectedToAdd) {
+          if (!existingSet.has(`${lesson.id}_${memberId}`)) {
+            lmRows.push({ lesson_id: lesson.id, member_id: memberId });
+          }
+        }
+      }
+      if (lmRows.length > 0) await supabase.from('lesson_members').insert(lmRows);
+    }
+
     setAddingSaving(false);
-    if (error) { Alert.alert('오류', '회원 추가에 실패했어요.'); return; }
     setAddModal(false);
     loadAll();
   }

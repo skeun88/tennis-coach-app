@@ -94,6 +94,7 @@ export default function GroupNewScreen() {
       coach_id: user.id,
       name: groupName.trim(),
       max_members: maxMembers ? parseInt(maxMembers) : null,
+      lesson_count: lessonCount ? parseInt(lessonCount) : null,
       duration_minutes: duration,
       schedule_days: scheduleType === 'regular' ? scheduleDays : null,
       start_time: representativeStartTime,
