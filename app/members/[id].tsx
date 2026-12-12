@@ -313,6 +313,7 @@ const MINUTES = ['00', '10', '20', '30', '40', '50'];
   const { canUse, subscription, loading: subLoading } = useSubscription();
   const [sendingReregister, setSendingReregister] = useState(false);
   const [convertingTrial, setConvertingTrial] = useState(false);
+  const [sendingParentInvite, setSendingParentInvite] = useState(false);
   const [timePickerVisible, setTimePickerVisible] = useState(false);
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [tempHour, setTempHour] = useState('');
@@ -1515,6 +1516,45 @@ const MINUTES = ['00', '10', '20', '30', '40', '50'];
     }
   }
 
+  async function handleSendParentInvite() {
+    if (!member) return;
+    setSendingParentInvite(true);
+    try {
+      const code = Math.random().toString(36).slice(2, 10).toUpperCase();
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+      const { error: insertErr } = await supabase
+        .from('parent_invite_codes')
+        .insert({
+          code,
+          member_id: member.id,
+          expires_at: expiresAt,
+          notes: `${member.name} 학부모 초대 - ${new Date().toLocaleDateString('ko-KR')}`,
+        });
+
+      if (insertErr) {
+        Alert.alert('오류', '학부모 초대 코드 생성에 실패했어요.\n' + insertErr.message);
+        return;
+      }
+
+      const APP_STORE_URL = 'https://apps.apple.com/kr/app/kerri-member/id6783235236';
+      const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.kerri.memberapp';
+      const msg = `[KERRI 학부모 초대]\n\n${member.name}의 학부모님, KERRI에 초대합니다.\n앱에서 자녀의 레슨 일정과 기록을 확인하실 수 있어요.\n\niPhone\n ${APP_STORE_URL}\n\nAndroid\n ${PLAY_STORE_URL}\n\n앱 설치 후 "학부모" 선택 → 아래 초대 코드 입력\n\n초대 코드: ${code}\n(7일간 유효)`;
+      const phone = member.phone.replace(/[^0-9]/g, '');
+      const smsUrl = `sms:${phone}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(msg)}`;
+      const canOpen = await Linking.canOpenURL(smsUrl);
+      if (canOpen) {
+        await Linking.openURL(smsUrl);
+      } else {
+        Alert.alert('학부모 초대 코드', `코드: ${code}\n\n위 코드를 학부모님께 전달해주세요.\n(7일간 유효)`);
+      }
+    } catch (e) {
+      Alert.alert('오류', '학부모 초대 코드 생성 중 오류가 발생했어요.');
+    } finally {
+      setSendingParentInvite(false);
+    }
+  }
+
   async function handleConvertTrial() {
     if (!member) return;
     Alert.alert(
@@ -2097,11 +2137,26 @@ const MINUTES = ['00', '10', '20', '30', '40', '50'];
               </TouchableOpacity>
             </View>
 
-            {/* 버튼 행 2: 회원앱 초대 (전체 너비) */}
-            <TouchableOpacity style={[styles.inviteBtn, { marginTop: 8 }]} onPress={handleSendInvite}>
-              <Ionicons name="paper-plane-outline" size={16} color={Colors.primary} />
-              <Text style={styles.inviteBtnText}>회원앱 초대</Text>
-            </TouchableOpacity>
+            {/* 버튼 행 2: 회원앱 초대 / 학부모 초대 */}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+              <TouchableOpacity style={[styles.inviteBtn, { flex: 1 }]} onPress={handleSendInvite}>
+                <Ionicons name="paper-plane-outline" size={16} color={Colors.primary} />
+                <Text style={styles.inviteBtnText}>회원앱 초대</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.inviteBtn, { flex: 1 }, sendingParentInvite && { opacity: 0.5 }]}
+                onPress={handleSendParentInvite}
+                disabled={sendingParentInvite}
+              >
+                {sendingParentInvite
+                  ? <ActivityIndicator size="small" color={Colors.primary} />
+                  : <>
+                      <Ionicons name="people-outline" size={16} color={Colors.primary} />
+                      <Text style={styles.inviteBtnText}>학부모 초대</Text>
+                    </>
+                }
+              </TouchableOpacity>
+            </View>
           </View>
         )}
 
