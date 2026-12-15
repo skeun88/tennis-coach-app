@@ -47,7 +47,7 @@ function minutesToTime(m: number): string {
 }
 
 async function autoExtendSchedule(coachId: string, groupId: string, group: any) {
-  if (!group.schedule_days?.length || !group.start_time) return;
+  if (!group.schedule_days?.length) return;
 
   // lesson_count 제한이 있으면 현재 총 레슨 수 확인
   let currentCount = 0;
@@ -72,30 +72,49 @@ async function autoExtendSchedule(coachId: string, groupId: string, group: any) 
   const daysUntilLast = Math.floor((lastDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
   if (daysUntilLast > 30) return;
 
+  // 기존 레슨에서 요일별 시작 시간 추론
+  const { data: recentLessons } = await supabase
+    .from('lessons')
+    .select('date, start_time')
+    .eq('group_id', groupId)
+    .order('date', { ascending: false })
+    .limit(50);
+
+  const dayTimesMap: Record<number, string[]> = {};
+  for (const lesson of recentLessons ?? []) {
+    const dow = new Date(lesson.date + 'T12:00:00+09:00').getDay();
+    const timeStr = lesson.start_time.slice(0, 5);
+    if (!dayTimesMap[dow]) dayTimesMap[dow] = [];
+    if (!dayTimesMap[dow].includes(timeStr)) dayTimesMap[dow].push(timeStr);
+  }
+
   const fromDate = new Date(lastDate);
   fromDate.setDate(fromDate.getDate() + 1);
   const toDate = new Date(fromDate);
   toDate.setDate(toDate.getDate() + 60);
 
-  const startTimeStr: string = group.start_time.slice(0, 5);
   const days: number[] = group.schedule_days;
   const duration: number = group.duration_minutes ?? 60;
-  const [hh, mm] = startTimeStr.split(':').map(Number);
-  const startMin = hh * 60 + mm;
 
   const lessonsToInsert: any[] = [];
   const cur = new Date(fromDate);
   while (cur <= toDate) {
-    if (days.includes(cur.getDay())) {
-      lessonsToInsert.push({
-        coach_id: coachId,
-        title: group.name,
-        date: toKSTDateStr(cur),
-        start_time: startTimeStr + ':00',
-        end_time: minutesToTime(startMin + duration) + ':00',
-        group_id: groupId,
-        source: 'manual',
-      });
+    const dow = cur.getDay();
+    if (days.includes(dow)) {
+      const times = dayTimesMap[dow] ?? (group.start_time ? [group.start_time.slice(0, 5)] : []);
+      for (const timeStr of times) {
+        const [hh, mm] = timeStr.split(':').map(Number);
+        const startMin = hh * 60 + mm;
+        lessonsToInsert.push({
+          coach_id: coachId,
+          title: group.name,
+          date: toKSTDateStr(cur),
+          start_time: timeStr + ':00',
+          end_time: minutesToTime(startMin + duration) + ':00',
+          group_id: groupId,
+          source: 'manual',
+        });
+      }
     }
     cur.setDate(cur.getDate() + 1);
   }

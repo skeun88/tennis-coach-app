@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
-  ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
+  ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform, Modal, FlatList,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -44,9 +44,18 @@ export default function GroupNewScreen() {
   const [lessonCount, setLessonCount] = useState('');
   const [showDurationPicker, setShowDurationPicker] = useState(false);
 
+  const [lessonPackages, setLessonPackages] = useState<any[]>([]);
+  const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
+  const [showPackagePicker, setShowPackagePicker] = useState(false);
+
   useFocusEffect(useCallback(() => {
-    if (!isEdit) return;
     (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: pkgs } = await supabase.from('lesson_packages').select('*').eq('coach_id', user.id).order('created_at', { ascending: false });
+      setLessonPackages(pkgs ?? []);
+
+      if (!isEdit) return;
       setLoading(true);
       const { data, error } = await supabase
         .from('kids_classes')
@@ -57,6 +66,8 @@ export default function GroupNewScreen() {
       setGroupName(data.name ?? '');
       setMaxMembers(data.max_members ? String(data.max_members) : '');
       setDuration(data.duration_minutes ?? 60);
+      setLessonCount(data.lesson_count ? String(data.lesson_count) : '');
+      setSelectedPackageId(data.lesson_package_id ?? null);
       if (data.schedule_days?.length) {
         setScheduleDays(data.schedule_days);
         if (data.start_time) {
@@ -98,6 +109,7 @@ export default function GroupNewScreen() {
       duration_minutes: duration,
       schedule_days: scheduleType === 'regular' ? scheduleDays : null,
       start_time: representativeStartTime,
+      lesson_package_id: selectedPackageId ?? null,
       is_active: true,
       updated_at: new Date().toISOString(),
     };
@@ -113,12 +125,14 @@ export default function GroupNewScreen() {
       groupId = data.id;
     }
 
-    // 스케줄 생성
-    const maxCount = lessonCount ? parseInt(lessonCount) : undefined;
-    if (scheduleType === 'regular' && scheduleDays.length > 0 && groupId) {
-      await generateRegularLessons(user.id, groupId, groupPayload.name, scheduleDays, dayTimes, duration, startDate, maxCount);
-    } else if (scheduleType === 'by_date' && byDateEntries.length > 0 && groupId) {
-      await generateByDateLessons(user.id, groupId, groupPayload.name, byDateEntries, duration);
+    // 스케줄 생성 (신규 등록 시에만)
+    if (!isEdit) {
+      const maxCount = lessonCount ? parseInt(lessonCount) : undefined;
+      if (scheduleType === 'regular' && scheduleDays.length > 0 && groupId) {
+        await generateRegularLessons(user.id, groupId, groupPayload.name, scheduleDays, dayTimes, duration, startDate, maxCount);
+      } else if (scheduleType === 'by_date' && byDateEntries.length > 0 && groupId) {
+        await generateByDateLessons(user.id, groupId, groupPayload.name, byDateEntries, duration);
+      }
     }
 
     setSaving(false);
@@ -275,6 +289,22 @@ export default function GroupNewScreen() {
             </View>
           )}
 
+          <Text style={styles.sectionLabel}>레슨권</Text>
+          <TouchableOpacity style={styles.input} onPress={() => setShowPackagePicker(true)}>
+            {selectedPackageId ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 15, color: Colors.foreground }}>
+                  {lessonPackages.find(p => p.id === selectedPackageId)?.title ?? '(알 수 없음)'}
+                </Text>
+                <TouchableOpacity onPress={() => setSelectedPackageId(null)}>
+                  <Ionicons name="close-circle" size={18} color={Colors.mutedFg} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <Text style={{ fontSize: 15, color: Colors.placeholder }}>레슨권 선택 (선택사항)</Text>
+            )}
+          </TouchableOpacity>
+
           <Text style={[styles.sectionLabel, { marginTop: 16 }]}>수업 일정</Text>
           <ScheduleSection
             scheduleType={scheduleType}
@@ -303,6 +333,49 @@ export default function GroupNewScreen() {
           </TouchableOpacity>
         </ScrollView>
       </View>
+      {/* 레슨권 선택 모달 */}
+      <Modal visible={showPackagePicker} transparent animationType="slide" onRequestClose={() => setShowPackagePicker(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40, maxHeight: '70%' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#EDE0D4' }}>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: '#3E2B22' }}>레슨권 선택</Text>
+              <TouchableOpacity onPress={() => setShowPackagePicker(false)}>
+                <Ionicons name="close" size={22} color={Colors.mutedFg} />
+              </TouchableOpacity>
+            </View>
+            {lessonPackages.length === 0 ? (
+              <View style={{ padding: 24, alignItems: 'center' }}>
+                <Text style={{ fontSize: 14, color: Colors.mutedFg }}>등록된 레슨권이 없어요.</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={lessonPackages}
+                keyExtractor={item => item.id}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8 }}
+                renderItem={({ item }) => {
+                  const isSelected = item.id === selectedPackageId;
+                  return (
+                    <TouchableOpacity
+                      onPress={() => { setSelectedPackageId(item.id); setShowPackagePicker(false); }}
+                      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F0E8E0', gap: 12 }}
+                    >
+                      <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: isSelected ? Colors.primary : Colors.border, backgroundColor: isSelected ? Colors.primary : 'transparent', justifyContent: 'center', alignItems: 'center' }}>
+                        {isSelected && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#fff' }} />}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '600', color: '#3E2B22' }}>{item.title}</Text>
+                        <Text style={{ fontSize: 13, color: Colors.mutedFg, marginTop: 2 }}>
+                          {item.total_credits}회 · {item.duration_minutes}분 · {item.price?.toLocaleString()}원
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                }}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
