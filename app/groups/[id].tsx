@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Alert, Modal, FlatList, ActivityIndicator, TextInput,
+  Alert, Modal, FlatList, ActivityIndicator, TextInput, Pressable,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -26,6 +26,7 @@ interface GroupMemberRow {
   id: string;
   member_id: string;
   joined_at: string;
+  lesson_package_id: string | null;
   member: Member & { auth_user_id?: string | null };
 }
 
@@ -166,6 +167,11 @@ export default function GroupDetailScreen() {
   const [selectedToAdd, setSelectedToAdd] = useState<string[]>([]);
   const [addingSaving, setAddingSaving] = useState(false);
 
+  const [lessonPackages, setLessonPackages] = useState<any[]>([]);
+  const [packageModal, setPackageModal] = useState(false);
+  const [editingGmId, setEditingGmId] = useState<string | null>(null);
+  const [editingGmPackageId, setEditingGmPackageId] = useState<string | null>(null);
+
   useFocusEffect(useCallback(() => {
     loadAll();
   }, [id]));
@@ -175,10 +181,12 @@ export default function GroupDetailScreen() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setLoading(false); return; }
 
-    const [groupRes, membersRes] = await Promise.all([
+    const [groupRes, membersRes, pkgsRes] = await Promise.all([
       supabase.from('kids_classes').select('*').eq('id', id).eq('coach_id', user.id).maybeSingle(),
-      supabase.from('kids_class_members').select('id, member_id, joined_at, member:members(id, name, level, phone, auth_user_id, is_active)').eq('class_id', id).eq('is_active', true).order('joined_at'),
+      supabase.from('kids_class_members').select('id, member_id, joined_at, lesson_package_id, member:members(id, name, level, phone, auth_user_id, is_active)').eq('class_id', id).eq('is_active', true).order('joined_at'),
+      supabase.from('lesson_packages').select('id, title, total_credits, duration_minutes, price').eq('coach_id', user.id).order('created_at', { ascending: false }),
     ]);
+    setLessonPackages(pkgsRes.data ?? []);
 
     if (groupRes.error || !groupRes.data) {
       Alert.alert('오류', '그룹 정보를 불러오지 못했어요.');
@@ -258,6 +266,21 @@ export default function GroupDetailScreen() {
 
     setAddingSaving(false);
     setAddModal(false);
+    loadAll();
+  }
+
+  function openPackagePicker(gmId: string, currentPackageId: string | null) {
+    setEditingGmId(gmId);
+    setEditingGmPackageId(currentPackageId);
+    setPackageModal(true);
+  }
+
+  async function handleAssignPackage(packageId: string | null) {
+    if (!editingGmId) return;
+    await supabase.from('kids_class_members').update({ lesson_package_id: packageId }).eq('id', editingGmId);
+    setPackageModal(false);
+    setEditingGmId(null);
+    setEditingGmPackageId(null);
     loadAll();
   }
 
@@ -414,6 +437,18 @@ export default function GroupDetailScreen() {
                       <Text style={styles.memberPhone}>{member.phone}</Text>
                     </View>
                     <TouchableOpacity
+                      style={styles.packageBtn}
+                      onPress={() => openPackagePicker(gm.id, gm.lesson_package_id)}
+                    >
+                      {gm.lesson_package_id ? (
+                        <Text style={styles.packageBtnText} numberOfLines={1}>
+                          {lessonPackages.find(p => p.id === gm.lesson_package_id)?.title ?? '레슨권'}
+                        </Text>
+                      ) : (
+                        <Text style={styles.packageBtnEmpty}>레슨권</Text>
+                      )}
+                    </TouchableOpacity>
+                    <TouchableOpacity
                       style={styles.removeBtn}
                       onPress={() => handleRemoveMember(gm.id, member.name)}
                     >
@@ -522,6 +557,56 @@ export default function GroupDetailScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* 레슨권 선택 모달 */}
+      <Modal visible={packageModal} transparent animationType="slide" onRequestClose={() => setPackageModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>레슨권 선택</Text>
+              <TouchableOpacity onPress={() => setPackageModal(false)}>
+                <Ionicons name="close" size={22} color={Colors.mutedFg} />
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={lessonPackages}
+              keyExtractor={item => item.id}
+              style={{ maxHeight: 320 }}
+              ListHeaderComponent={
+                <TouchableOpacity
+                  style={[styles.modalMemberRow, !editingGmPackageId && styles.modalMemberRowSelected]}
+                  onPress={() => handleAssignPackage(null)}
+                >
+                  <Ionicons name="close-circle-outline" size={20} color={Colors.mutedFg} />
+                  <Text style={[styles.modalMemberName, { color: Colors.mutedFg }]}>레슨권 없음</Text>
+                  {!editingGmPackageId && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                </TouchableOpacity>
+              }
+              renderItem={({ item }) => {
+                const isSelected = item.id === editingGmPackageId;
+                return (
+                  <TouchableOpacity
+                    style={[styles.modalMemberRow, isSelected && styles.modalMemberRowSelected]}
+                    onPress={() => handleAssignPackage(item.id)}
+                  >
+                    <Ionicons name="card-outline" size={20} color={Colors.primary} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.modalMemberName}>{item.title}</Text>
+                      <Text style={{ fontSize: 12, color: Colors.mutedFg }}>
+                        {item.total_credits}회 · {item.duration_minutes}분 · {item.price?.toLocaleString()}원
+                      </Text>
+                    </View>
+                    {isSelected && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                  </TouchableOpacity>
+                );
+              }}
+              ListEmptyComponent={
+                <Text style={[styles.emptyText, { padding: 20 }]}>등록된 레슨권이 없어요</Text>
+              }
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -582,6 +667,13 @@ const styles = StyleSheet.create({
   disconnectedBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#F9F9F9', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
   disconnectedText: { fontSize: 11, color: '#C4B49E', fontWeight: '600' },
   memberPhone: { fontSize: 12, color: '#8B7355' },
+  packageBtn: {
+    marginRight: 8, paddingHorizontal: 8, paddingVertical: 4,
+    borderRadius: 8, borderWidth: 1, borderColor: '#EDE0D4',
+    backgroundColor: '#FBF2EF', maxWidth: 80,
+  },
+  packageBtnText: { fontSize: 11, fontWeight: '600', color: Colors.primary },
+  packageBtnEmpty: { fontSize: 11, color: '#C4B49E' },
   removeBtn: { padding: 4 },
 
   lessonRow: {
