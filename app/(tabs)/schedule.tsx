@@ -1695,17 +1695,26 @@ export default function ScheduleScreen() {
       <View style={[styles.unifiedHeader, { paddingTop: insets.top + 8 }]}>
         <View style={styles.unifiedTitleRow}>
           <Text style={styles.unifiedTitle}>스케줄</Text>
-          {pendingRequests.length > 0 && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TouchableOpacity
-              style={styles.requestBell}
-              onPress={() => { setSelectedRequest(pendingRequests[0]); setShowRejectInput(false); setRequestModal(true); }}
+              style={styles.groupSlotBtn}
+              onPress={() => router.push('/group-slots')}
             >
-              <Ionicons name="notifications" size={22} color={S_TERRA} />
-              <View style={styles.requestBellBadge}>
-                <Text style={styles.requestBellBadgeText}>{pendingRequests.length}</Text>
-              </View>
+              <Ionicons name="people-outline" size={15} color={S_TERRA} />
+              <Text style={styles.groupSlotBtnText}>그룹</Text>
             </TouchableOpacity>
-          )}
+            {pendingRequests.length > 0 && (
+              <TouchableOpacity
+                style={styles.requestBell}
+                onPress={() => { setSelectedRequest(pendingRequests[0]); setShowRejectInput(false); setRequestModal(true); }}
+              >
+                <Ionicons name="notifications" size={22} color={S_TERRA} />
+                <View style={styles.requestBellBadge}>
+                  <Text style={styles.requestBellBadgeText}>{pendingRequests.length}</Text>
+                </View>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
 
         <View style={styles.segmentWrap}>
@@ -2578,6 +2587,8 @@ const styles = StyleSheet.create({
   unifiedHeader: { backgroundColor: S_BG, borderBottomWidth: 1, borderBottomColor: S_BORDER, paddingHorizontal: 16, paddingBottom: 12 },
   unifiedTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   unifiedTitle: { fontSize: 26, fontWeight: '900', color: S_TEXT },
+  groupSlotBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: S_TERRA + '18', borderWidth: 1, borderColor: S_TERRA },
+  groupSlotBtnText: { fontSize: 13, fontWeight: '700', color: S_TERRA },
   requestBell: { position: 'relative', padding: 4 },
   requestBellBadge: { position: 'absolute', top: 0, right: 0, backgroundColor: S_TERRA, borderRadius: 8, minWidth: 16, height: 16, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },
   requestBellBadgeText: { color: '#fff', fontSize: 10, fontWeight: '900' },
